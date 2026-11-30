@@ -76,6 +76,14 @@ func newLoadRecovery(logger *slog.Logger) *LoadRecovery {
 	}
 }
 
+// head is sid's catch-up cursor: this buffer's epoch and the last seq it
+// assigned the session.
+func (r *LoadRecovery) head(sid string) loadCursor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return loadCursor{Epoch: r.epoch, HeadSeq: r.seq[sid]}
+}
+
 // OnOutbound records an in-flight session/load request so the agent's later
 // response (a success to cache, or an "already loaded" error to recover from)
 // can be correlated to the session it targets. Called on the client->agent path

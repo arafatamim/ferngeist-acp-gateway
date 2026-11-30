@@ -57,11 +57,7 @@ func (p *StdioPump) answerCatchUp(gen int64, f *clientFrame) bool {
 		// Under clientMu, which also covers numbering a live update and queueing
 		// it: no update is sent twice or out of order across the replay.
 		frames, head, gap := p.loadRecovery.catchUp(sid, req.Epoch, req.AfterSeq)
-		res := catchUpResult{Epoch: p.loadRecovery.epoch, HeadSeq: head, Gap: gap}
-		if startedAt, ok := p.reqIDs.promptStartedAt(sid); ok {
-			startedAt = startedAt.UTC()
-			res.TurnActive, res.TurnStartedAt = true, &startedAt
-		}
+		res := p.withTurnLocked(sid, catchUpResult{Epoch: p.loadRecovery.epoch, HeadSeq: head, Gap: gap})
 		frames = append(frames, catchUpReplyFrame(f.ID, res))
 		if !gap {
 			frames = p.restoreLocked(sid, frames)
@@ -69,6 +65,61 @@ func (p *StdioPump) answerCatchUp(gen int64, f *clientFrame) bool {
 		return frames
 	})
 	return true
+}
+
+// withTurnLocked adds whether sid's agent is still running a prompt, and since
+// when. Caller holds clientMu, so a prompt reply the agent wrote earlier has
+// already cleared its pending entry.
+func (p *StdioPump) withTurnLocked(sid string, res catchUpResult) catchUpResult {
+	if startedAt, ok := p.reqIDs.promptStartedAt(sid); ok {
+		startedAt = startedAt.UTC()
+		res.TurnActive, res.TurnStartedAt = true, &startedAt
+	}
+	return res
+}
+
+// stampTurnLocked merges sid's catch-up block into a load/resume success reply,
+// so a reattaching client learns in band whether a turn is still running. gap
+// is true: the reply replays nothing, the load's history does. The reply is
+// returned unchanged when it has no object result. Caller holds clientMu.
+func (p *StdioPump) stampTurnLocked(sid, reply string) string {
+	cursor := p.loadRecovery.head(sid)
+	res := p.withTurnLocked(sid, catchUpResult{Epoch: cursor.Epoch, HeadSeq: cursor.HeadSeq, Gap: true})
+	stamped, _ := withReplyMeta(reply, catchUpMetaKey, res)
+	return stamped
+}
+
+// withReplyMeta sets result._meta[key] on a JSON-RPC reply, keeping the
+// result's other members and the agent's own _meta keys; a null result becomes
+// an object. ok is false, with reply unchanged, when the result is not an object.
+func withReplyMeta(reply, key string, value any) (string, bool) {
+	var msg, result, meta map[string]json.RawMessage
+	if json.Unmarshal([]byte(reply), &msg) != nil || msg == nil {
+		return reply, false
+	}
+	if raw := msg["result"]; len(raw) > 0 && json.Unmarshal(raw, &result) != nil {
+		return reply, false
+	}
+	if raw := result["_meta"]; len(raw) > 0 && json.Unmarshal(raw, &meta) != nil {
+		return reply, false
+	}
+	if result == nil {
+		result = make(map[string]json.RawMessage)
+	}
+	if meta == nil {
+		meta = make(map[string]json.RawMessage)
+	}
+	var err error
+	if meta[key], err = json.Marshal(value); err != nil {
+		return reply, false
+	}
+	result["_meta"], _ = json.Marshal(meta) // decoded RawMessages remain valid JSON
+	msg["result"], _ = json.Marshal(result)
+	out, err := json.Marshal(msg)
+	if err != nil {
+		return reply, false
+	}
+	return string(out), true
 }
 
 // catchUpReplyFrame builds the session/resume result the gateway answers with.

@@ -1583,7 +1583,7 @@ prompt runs, and always fire on each tool call that completes or fails.
     ```json
     {"jsonrpc":"2.0","method":"_ferngeist/resumed","params":{"sessionId":"ses_abc","replayedFrames":42}}
     ```
-    `replayedFrames` `session/update` notifications follow, and then the response to the client's `session/load`: the cached first-load result rewritten with the request's id, or an empty result when no successful load was cached. The result's `_meta["ferngeist/catchUp"]` contains `epoch` and `headSeq`. After successfully replacing its transcript with the replay, the client can use that cursor for its next catch-up, even when no updates were replayed. `_ferngeist/resumed` means the gateway, not the agent, restored the session, so a client may treat that history and that response as the gateway's resume contract instead of defending against a fabricated agent reply. Clients that do not know the notification ignore it, as ACP requires for unknown notifications. Underscore-prefixed per ACP's extension rule, like `_ferngeist/turn_ended`. When the replay buffer evicted its oldest frames past the 8 MiB cap, the params carry `"truncated": true` (absent otherwise), telling the client earlier history exists that it will not receive.
+    `replayedFrames` `session/update` notifications follow, and then the response to the client's `session/load`: the cached first-load result rewritten with the request's id, or an empty result when no successful load was cached. The result's `_meta["ferngeist/catchUp"]` contains `epoch` and `headSeq`, plus the turn state every load reply carries (see Turn state on load and resume replies). After successfully replacing its transcript with the replay, the client can use that cursor for its next catch-up, even when no updates were replayed. `_ferngeist/resumed` means the gateway, not the agent, restored the session, so a client may treat that history and that response as the gateway's resume contract instead of defending against a fabricated agent reply. Clients that do not know the notification ignore it, as ACP requires for unknown notifications. Underscore-prefixed per ACP's extension rule, like `_ferngeist/turn_ended`. When the replay buffer evicted its oldest frames past the 8 MiB cap, the params carry `"truncated": true` (absent otherwise), telling the client earlier history exists that it will not receive.
   - On reconnect, a prompt issued on an earlier connection cannot be answered with a JSON-RPC result, because the id it would carry was never issued on the new connection; its turn ends with a `_ferngeist/turn_ended` notification instead (see `docs/changelog.md`).
   - When a prompt finishes while no client is attached, its reply is dropped and there is nothing left to route — so the gateway keeps the turn's outcome and replays it to the next connection as an ACP extension notification placed **before** the `session/load` (or `session/resume`) reply:
     ```json
@@ -1622,8 +1622,23 @@ prompt runs, and always fire on each tool call that completes or fails.
     Ownership is established by a successful session/new, session/load or
     session/resume reply (including a recovered already-loaded response), not
     merely by sending a request with a cwd.
-    A resume for a session the runtime does not hold goes to the agent, and its
-    reply carries no `ferngeist/catchUp`: treat that as a gap.
+    A resume for a session the runtime does not hold goes to the agent; its
+    reply is stamped like any load reply below, with `gap: true`.
+  - **Turn state on load and resume replies.** Every successful
+    `session/load` or `session/resume` reply the gateway delivers to the
+    connection that asked, whether forwarded from the agent or recovered, has
+    `ferngeist/catchUp` merged into its `result._meta`, keeping the agent's
+    own keys (a `null` result becomes an object):
+    ```json
+    {"jsonrpc":"2.0","id":3,"result":{"_meta":{"ferngeist/catchUp":{"epoch":"string","headSeq":57,"turnActive":true,"turnStartedAt":"2026-10-31T10:00:00Z","gap":true}}}}
+    ```
+    The fields mean what they mean on a catch-up reply. `gap` is always true,
+    because the reply itself replays nothing. `turnActive` is computed after
+    every agent frame before the reply, so a prompt whose reply the agent wrote
+    first reads as ended. A client that reattaches after its process died uses
+    it to show a still-running turn as running before the next update. A reply
+    without the block, from an older gateway or a direct agent, means the
+    turn's state is unknown, not idle.
   - **Exactly-once prompts.** A `session/prompt` may carry
     `params._meta["ferngeist/clientId"]`, the client's own id for the prompt.
     The user-message updates the gateway buffers for it carry the same

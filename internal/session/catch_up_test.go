@@ -443,3 +443,79 @@ func TestEvictedUnnumberedUpdateStillReportsGap(t *testing.T) {
 		t.Fatal("evicted unnumbered update lost its gap marker")
 	}
 }
+
+// sendAs passes a client request on gen through the production outbound path
+// and returns the agent-side id it was rewritten to.
+func sendAs(t *testing.T, p *StdioPump, gen int64, frame string) string {
+	t.Helper()
+	return agentIDOf(t, p.prepareOutbound(gen, parseClientFrame([]byte(frame))))
+}
+
+const (
+	promptA = `{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"ses_a","prompt":[]}}`
+	loadA   = `{"jsonrpc":"2.0","id":3,"method":"session/load","params":{"sessionId":"ses_a","cwd":"/proj"}}`
+	resumeA = `{"jsonrpc":"2.0","id":3,"method":"session/resume","params":{"sessionId":"ses_a","cwd":"/proj"}}`
+)
+
+// A reattaching client learns in the load reply itself that the agent is still
+// running a turn, keeping the agent's own reply metadata.
+func TestLoadReplyCarriesTurnActiveWhilePromptPending(t *testing.T) {
+	pump := heldPump()
+	gen, c := connect(t, pump)
+	sendAs(t, pump, gen, promptA)
+	load := sendAs(t, pump, gen, loadA)
+	pump.handleStdoutLine(`{"jsonrpc":"2.0","id":` + load + `,"result":{"_meta":{"agent":"x"}}}`)
+
+	reply := readFrames(t, pump, c, 1)[0]
+	_, res := catchUpOf(t, reply)
+	if !res.TurnActive || res.TurnStartedAt == nil || !res.Gap || res.Epoch != pump.loadRecovery.epoch {
+		t.Fatalf("load reply does not report the running turn: %s", reply)
+	}
+	if !strings.Contains(reply, `"agent":"x"`) {
+		t.Fatalf("load reply lost the agent's own _meta: %s", reply)
+	}
+}
+
+// With no prompt in flight the resume reply says so, instead of leaving the
+// client to guess.
+func TestResumeReplyCarriesTurnActiveFalseWhenIdle(t *testing.T) {
+	pump := heldPump()
+	gen, c := connect(t, pump)
+	resume := sendAs(t, pump, gen, resumeA)
+	pump.handleStdoutLine(`{"jsonrpc":"2.0","id":` + resume + `,"result":null}`)
+
+	reply := readFrames(t, pump, c, 1)[0]
+	if _, res := catchUpOf(t, reply); res.TurnActive || res.TurnStartedAt != nil {
+		t.Fatalf("idle resume reply reports a running turn: %s", reply)
+	}
+}
+
+// The gateway's own "already loaded" recovery reply reports the turn too.
+func TestRecoveredLoadCarriesTurnActive(t *testing.T) {
+	pump := heldPump()
+	gen, c := connect(t, pump)
+	sendAs(t, pump, gen, promptA)
+	load := sendAs(t, pump, gen, loadA)
+	pump.handleStdoutLine(`{"jsonrpc":"2.0","id":` + load + `,"error":{"message":"already loaded"}}`)
+
+	got := readFrames(t, pump, c, 2) // resumed notice, synthesized success
+	if _, res := catchUpOf(t, got[1]); !res.TurnActive || res.Epoch != pump.loadRecovery.epoch {
+		t.Fatalf("recovered load reply does not report the running turn: %s", got[1])
+	}
+}
+
+// A turn whose reply the agent wrote before the load reply is over by the time
+// the load reply is stamped.
+func TestLoadReplyAfterPromptReplyReportsIdle(t *testing.T) {
+	pump := heldPump()
+	gen, c := connect(t, pump)
+	prompt := sendAs(t, pump, gen, promptA)
+	load := sendAs(t, pump, gen, loadA)
+	pump.handleStdoutLine(`{"jsonrpc":"2.0","id":` + prompt + `,"result":{"stopReason":"end_turn"}}`)
+	pump.handleStdoutLine(`{"jsonrpc":"2.0","id":` + load + `,"result":{}}`)
+
+	got := readFrames(t, pump, c, 2) // prompt reply, load reply
+	if _, res := catchUpOf(t, got[1]); res.TurnActive {
+		t.Fatalf("load reply after the prompt reply reports a running turn: %s", got[1])
+	}
+}

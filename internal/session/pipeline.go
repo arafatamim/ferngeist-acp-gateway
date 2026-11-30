@@ -255,6 +255,9 @@ func (p *StdioPump) prepareDelivery(f *frame) (replyDelivery, retainedParams, bo
 	// A session/resume restores the same way a session/load does.
 	if f.isReply && (f.origin.method == "session/load" || f.origin.method == "session/resume") &&
 		f.origin.gen == p.connGen && bound && (f.resumed || f.probe.Error == nil) {
+		if n := len(out); n > 0 && p.loadRecovery != nil {
+			out[n-1] = p.stampTurnLocked(f.origin.loadSession, out[n-1])
+		}
 		out = p.restoreLocked(f.origin.loadSession, out)
 	}
 	var deliveredGen int64
