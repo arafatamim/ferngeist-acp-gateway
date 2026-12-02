@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -28,11 +30,11 @@ func (s *SQLiteStore) SavePairing(ctx context.Context, record PairingRecord) err
 	if err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, cleanup, err := s.beginDurablePairingTx(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer cleanup()
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO paired_devices(device_id, device_name, token, expires_at, retired_token, retired_until)
@@ -145,11 +147,11 @@ func (s *SQLiteStore) GetPairedDeviceIDs(ctx context.Context) ([]string, error) 
 }
 
 func (s *SQLiteStore) DeletePairing(ctx context.Context, deviceID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, cleanup, err := s.beginDurablePairingTx(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer cleanup()
 	_, err = tx.ExecContext(ctx, `DELETE FROM paired_device_scopes WHERE device_id = ?`, deviceID)
 	if err != nil {
 		return err
@@ -170,4 +172,31 @@ func (s *SQLiteStore) DeletePairing(ctx context.Context, deviceID string) error 
 		return ErrNotFound
 	}
 	return tx.Commit()
+}
+
+// Pin the only pooled connection so FULL applies to this commit, not to
+// unrelated writes such as per-frame inbound diagnostics.
+func (s *SQLiteStore) beginDurablePairingTx(ctx context.Context) (*sql.Tx, func(), error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA synchronous=FULL"); err != nil {
+		_ = conn.Close() // Preserve the setting error.
+		return nil, nil, fmt.Errorf("enable durable pairing writes: %w", err)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	cleanup := func() {
+		if tx != nil {
+			_ = tx.Rollback() // No-op after commit.
+		}
+		// Keep power-loss safety if resetting the performance setting fails.
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA synchronous=NORMAL")
+		_ = conn.Close() // Return the pinned connection to the pool.
+	}
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return tx, cleanup, nil
 }

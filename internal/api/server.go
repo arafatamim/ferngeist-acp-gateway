@@ -378,6 +378,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/v1/pairings/{challengeId}", s.handleAdminPairingStatus)
 	mux.HandleFunc("DELETE /admin/v1/pairings/{challengeId}", s.handleAdminPairingCancel)
 	mux.HandleFunc("GET /admin/v1/devices", s.handleAdminDevices)
+	mux.HandleFunc("POST /admin/v1/devices/provision", s.handleAdminDeviceProvision)
 	mux.HandleFunc("DELETE /admin/v1/devices/{deviceId}", s.handleAdminDeviceRevoke)
 	mux.HandleFunc("GET /admin/v1/agents", s.handleAdminCustomAgentList)
 	mux.HandleFunc("POST /admin/v1/agents/custom", s.handleCustomAgentCreate)

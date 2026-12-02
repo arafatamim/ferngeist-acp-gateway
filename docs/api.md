@@ -1713,10 +1713,21 @@ disabled. The CLI reads the admin address and token from its environment.
 - `GET /admin/v1/devices`
   - Lists paired devices.
 
+- `POST /admin/v1/devices/provision`
+  - Takes `deviceName` and `proofPublicKey` (P-256 ECDSA public key encoded as
+    unpadded base64url DER SubjectPublicKeyInfo).
+  - Requires an admin bearer, a loopback public listener, and LAN and managed
+    remote access disabled. The advertised base URL must be unset or loopback.
+  - Returns `200` with the [pairing credential fields](#pairing) after
+    persisting the device. Does not create or consume a pairing challenge.
+    Invalid input returns `400`; storage failure returns `500`.
+
 - `DELETE /admin/v1/devices/{deviceId}`
   - Revokes a paired device, closes its ACP WebSockets, and invalidates its
     unused attach tokens. Its agent processes follow the normal disconnected
     session lifecycle.
+  - `200` confirms durable deletion; `404` confirms absence. `500` means
+    deletion could not be confirmed and can be retried.
 
 ### Custom agent management
 

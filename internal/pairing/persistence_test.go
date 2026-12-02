@@ -97,6 +97,43 @@ func TestRevokedCredentialDoesNotReloadAfterRestart(t *testing.T) {
 	}
 }
 
+func TestHardExpiryCutsOffDeviceWhenStorageIsUnavailable(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	now := time.Now().UTC()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service := NewServiceWithOptions(logger, store, Options{CredentialTTL: time.Minute})
+	service.SetClockForTesting(func() time.Time { return now })
+	challenge, err := service.StartPairingWithLocalApproval()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := service.CompletePairing(challenge.ID, challenge.Code, "expired client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifetime, err := service.DeviceContext(device.DeviceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	now = device.ExpiresAt.Add(defaultGracePeriod + time.Second)
+	if _, err := service.DeviceContext(device.DeviceID); err != ErrDeviceNotFound {
+		t.Fatalf("expired attach error = %v, want %v", err, ErrDeviceNotFound)
+	}
+	if devices := service.ListDevices(); len(devices) != 0 {
+		t.Fatalf("expired device still listed: %d", len(devices))
+	}
+	if lifetime.Err() != context.Canceled {
+		t.Fatal("expired device's active lifetime was not cancelled")
+	}
+}
+
 func TestRefreshedCredentialReloadsAfterRestart(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {

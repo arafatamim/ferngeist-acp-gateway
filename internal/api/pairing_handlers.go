@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/elliptic"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,11 @@ type pairCompleteRequest struct {
 	Code           string `json:"code"`
 	DeviceName     string `json:"deviceName"`
 	ProofPublicKey string `json:"proofPublicKey,omitempty"` // ECDSA public key for proof-of-possession
+}
+
+type adminDeviceProvisionRequest struct {
+	DeviceName     string `json:"deviceName"`
+	ProofPublicKey string `json:"proofPublicKey"`
 }
 
 // pairCompleteResponse contains the credential issued after successful pairing.
@@ -163,7 +169,10 @@ func (s *Server) handlePairComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.attempts.reset(requestSourceIP(r), challengeKey)
+	s.writePairCredential(w, credential)
+}
 
+func (s *Server) writePairCredential(w http.ResponseWriter, credential pairing.Credential) {
 	writeJSON(w, http.StatusOK, pairCompleteResponse{
 		DeviceID:   credential.DeviceID,
 		DeviceName: credential.DeviceName,
@@ -267,13 +276,58 @@ func (s *Server) handleAdminDevices(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, adminDevicesResponse{Devices: response})
 }
 
+func (s *Server) handleAdminDeviceProvision(w http.ResponseWriter, r *http.Request) {
+	host, _, err := net.SplitHostPort(s.cfg.ListenAddr)
+	if err != nil || !isLoopbackHost(host) || s.cfg.EnableLAN ||
+		(s.cfg.TailscaleMode != "" && s.cfg.TailscaleMode != "off") ||
+		s.cfg.AdminListenAddr == "" || s.cfg.AdminToken == nil ||
+		!isLocalProvisioningURL(s.publicBaseURL()) {
+		writeError(w, http.StatusForbidden, "device provisioning requires a loopback gateway and authenticated admin listener")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, jsonBodyLimit)
+	var request adminDeviceProvisionRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	key, err := parseProofPublicKey(request.ProofPublicKey)
+	if err != nil || key.Curve != elliptic.P256() {
+		writeError(w, http.StatusBadRequest, "P-256 proof public key required")
+		return
+	}
+	device, err := s.pairing.ProvisionDevice(strings.TrimSpace(request.DeviceName), request.ProofPublicKey)
+	if err != nil {
+		if errors.Is(err, pairing.ErrInvalidDeviceName) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.logger.Error("provision paired device failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to provision paired device")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writePairCredential(w, device)
+}
+
+func isLocalProvisioningURL(advertised string) bool {
+	if advertised == "" {
+		return true
+	}
+	u, err := url.Parse(advertised)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") &&
+		(isLoopbackHost(u.Hostname()) || strings.EqualFold(u.Hostname(), "localhost"))
+}
+
 func (s *Server) handleAdminDeviceRevoke(w http.ResponseWriter, r *http.Request) {
-	device, err := s.pairing.RevokeDevice(r.PathValue("deviceId"))
+	deviceID := r.PathValue("deviceId")
+	device, err := s.pairing.RevokeDevice(deviceID)
 	if err != nil {
 		if errors.Is(err, pairing.ErrDeviceNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
+		s.logger.Error("revoke paired device failed", "device_id", deviceID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to revoke paired device")
 		return
 	}

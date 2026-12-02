@@ -319,28 +319,9 @@ func (s *Service) CompletePairingWithProofKey(challengeID, code, deviceName, pro
 		return Credential{}, ErrCodeMismatch
 	}
 
-	credential := Credential{
-		DeviceID:       randomToken(18),
-		DeviceName:     deviceName,
-		Token:          randomToken(32),
-		ExpiresAt:      now.Add(s.tokenTTL),
-		Scopes:         slices.Clone(s.baseScopes),
-		ProofPublicKey: proofPublicKey,
-	}
-	credential.TokenHash = hashCredentialToken(credential.Token)
-	s.credentials[credential.DeviceID] = credential
-	s.indexCredentialLocked(credential)
-	if s.store != nil {
-		if err := s.store.SavePairing(context.Background(), storage.PairingRecord{
-			DeviceID:       credential.DeviceID,
-			DeviceName:     credential.DeviceName,
-			Token:          credential.TokenHash,
-			ExpiresAt:      credential.ExpiresAt,
-			Scopes:         credential.Scopes,
-			ProofPublicKey: credential.ProofPublicKey,
-		}); err != nil {
-			s.logger.Error("persist pairing failed", "error", err)
-		}
+	credential, err := s.issueCredentialLocked(now, deviceName, proofPublicKey)
+	if err != nil {
+		return Credential{}, err
 	}
 	challenge.state = ChallengeStateCompleted
 	challenge.stateChangedAt = now
@@ -354,6 +335,46 @@ func (s *Service) CompletePairingWithProofKey(challengeID, code, deviceName, pro
 		s.activeID = ""
 	}
 	s.armedUntil = time.Time{}
+	return credential, nil
+}
+
+// ProvisionDevice issues a proof-bound credential without creating a pairing challenge.
+func (s *Service) ProvisionDevice(deviceName, proofPublicKey string) (Credential, error) {
+	if strings.TrimSpace(deviceName) == "" {
+		return Credential{}, ErrInvalidDeviceName
+	}
+	if proofPublicKey == "" {
+		return Credential{}, errors.New("proof public key required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.issueCredentialLocked(s.now().UTC(), deviceName, proofPublicKey)
+}
+
+func (s *Service) issueCredentialLocked(now time.Time, deviceName, proofPublicKey string) (Credential, error) {
+	credential := Credential{
+		DeviceID:       randomToken(18),
+		DeviceName:     deviceName,
+		Token:          randomToken(32),
+		ExpiresAt:      now.Add(s.tokenTTL),
+		Scopes:         slices.Clone(s.baseScopes),
+		ProofPublicKey: proofPublicKey,
+	}
+	credential.TokenHash = hashCredentialToken(credential.Token)
+	if s.store != nil {
+		if err := s.store.SavePairing(context.Background(), storage.PairingRecord{
+			DeviceID:       credential.DeviceID,
+			DeviceName:     credential.DeviceName,
+			Token:          credential.TokenHash,
+			ExpiresAt:      credential.ExpiresAt,
+			Scopes:         credential.Scopes,
+			ProofPublicKey: credential.ProofPublicKey,
+		}); err != nil {
+			return Credential{}, fmt.Errorf("persist pairing: %w", err)
+		}
+	}
+	s.credentials[credential.DeviceID] = credential
+	s.indexCredentialLocked(credential)
 	return credential, nil
 }
 
@@ -412,7 +433,7 @@ func (s *Service) ValidateCredential(token string) (Credential, error) {
 		credential := s.credentials[id]
 		if now.After(credential.ExpiresAt) {
 			if s.gracePeriod <= 0 {
-				s.deleteCredentialLocked(id)
+				s.reapCredentialLocked(id)
 				return Credential{}, ErrCredentialExpired
 			}
 			expiredAt := now
@@ -427,7 +448,7 @@ func (s *Service) ValidateCredential(token string) (Credential, error) {
 		if credential.TokenHash == "" && credential.Token == token {
 			if now.After(credential.ExpiresAt) {
 				if s.gracePeriod <= 0 {
-					s.deleteCredentialLocked(id)
+					s.reapCredentialLocked(id)
 					return Credential{}, ErrCredentialExpired
 				}
 				expiredAt := now
@@ -486,11 +507,11 @@ func (s *Service) RefreshCredential(token string) (Credential, error) {
 	credential := s.credentials[id]
 	if now.After(credential.ExpiresAt) {
 		if s.gracePeriod <= 0 {
-			s.deleteCredentialLocked(id)
+			s.reapCredentialLocked(id)
 			return Credential{}, ErrCredentialExpired
 		}
 		if now.Sub(credential.ExpiresAt) > s.gracePeriod {
-			s.deleteCredentialLocked(id)
+			s.reapCredentialLocked(id)
 			return Credential{}, ErrCredentialGraceExpired
 		}
 	}
@@ -610,7 +631,7 @@ func (s *Service) DeviceContext(deviceID string) (context.Context, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.credentials[deviceID]; !ok {
+	if credential, ok := s.credentials[deviceID]; !ok || s.shouldReapCredential(credential, s.now().UTC()) {
 		return nil, ErrDeviceNotFound
 	}
 	if lifetime, ok := s.deviceLifetimes[deviceID]; ok {
@@ -626,10 +647,13 @@ func (s *Service) RevokeDevice(deviceID string) (Credential, error) {
 	defer s.mu.Unlock()
 
 	credential, ok := s.credentials[deviceID]
+	if err := s.deletePersistedCredentialLocked(deviceID); err != nil {
+		return Credential{}, err
+	}
+	s.removeCredentialLocked(deviceID)
 	if !ok {
 		return Credential{}, ErrDeviceNotFound
 	}
-	s.deleteCredentialLocked(deviceID)
 	return credential, nil
 }
 
@@ -652,7 +676,7 @@ func (s *Service) pruneExpiredLocked(now time.Time) {
 func (s *Service) pruneExpiredCredentialsLocked(now time.Time) {
 	for id, credential := range s.credentials {
 		if s.shouldReapCredential(credential, now) {
-			s.deleteCredentialLocked(id)
+			s.reapCredentialLocked(id)
 		}
 	}
 	s.pruneRetiredLocked(now)
@@ -694,7 +718,24 @@ func (s *Service) shouldReapCredential(credential Credential, now time.Time) boo
 	return now.Sub(credential.ExpiresAt) > s.gracePeriod
 }
 
-func (s *Service) deleteCredentialLocked(deviceID string) {
+func (s *Service) reapCredentialLocked(deviceID string) {
+	// Expiry must cut off local access even if the database is unavailable.
+	s.removeCredentialLocked(deviceID)
+	if err := s.deletePersistedCredentialLocked(deviceID); err != nil {
+		s.logger.Error("delete expired pairing failed", "device_id", deviceID, "error", err)
+	}
+}
+
+func (s *Service) deletePersistedCredentialLocked(deviceID string) error {
+	if s.store != nil {
+		if err := s.store.DeletePairing(context.Background(), deviceID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return fmt.Errorf("delete pairing: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) removeCredentialLocked(deviceID string) {
 	if cred, ok := s.credentials[deviceID]; ok && cred.TokenHash != "" {
 		if mapped, ok := s.byTokenHash[cred.TokenHash]; ok && mapped == deviceID {
 			delete(s.byTokenHash, cred.TokenHash)
@@ -710,12 +751,6 @@ func (s *Service) deleteCredentialLocked(deviceID string) {
 		if entry.deviceID == deviceID {
 			delete(s.retired, hash)
 		}
-	}
-	if s.store == nil {
-		return
-	}
-	if err := s.store.DeletePairing(context.Background(), deviceID); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		s.logger.Error("delete pairing failed", "device_id", deviceID, "error", err)
 	}
 }
 

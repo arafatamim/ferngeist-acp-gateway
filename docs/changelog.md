@@ -43,6 +43,14 @@ against the code.
 
 ## Unreleased
 
+- [additive] The authenticated admin API can provision a proof-bound device on
+  a loopback-only gateway without creating a pairing challenge. (2026-12-02)
+- [semantic] Device revocation reports storage failures instead of
+  acknowledging an unconfirmed deletion. (2026-12-02)
+- [semantic] Public pairing completion returns `500` rather than issuing a
+  credential if the pairing cannot be saved. The challenge can be retried.
+  (2026-12-02)
+
 - [semantic] `GET /v1/projects`, `GET /v1/worktrees` and
   `GET /v1/worktrees/{worktreeId}` require both `read` and `control`, which
   normal pairing already grants. (2026-11-27)
