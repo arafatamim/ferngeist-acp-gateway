@@ -211,6 +211,22 @@ func (p *StdioPump) forward(f *frame) {
 	p.present(f, delivery, params)
 }
 
+// restoreAttachLocked stamps a successful attach and appends unanswered agent
+// requests, which load history does not include. A recovered "already loaded"
+// and a plain resume both restore like a load, only on the connection that asked.
+func (p *StdioPump) restoreAttachLocked(f *frame, out []string, bound bool) []string {
+	if !bound || !f.isReply || f.origin.gen != p.connGen || (!f.resumed && f.probe.Error != nil) {
+		return out
+	}
+	if f.origin.method != "session/load" && f.origin.method != "session/resume" {
+		return out
+	}
+	if n := len(out); n > 0 && p.loadRecovery != nil {
+		out[n-1] = p.stampTurnLocked(f.origin.loadSession, out[n-1], f.resumed)
+	}
+	return p.restoreLocked(f.origin.loadSession, out)
+}
+
 // prepareDelivery runs the canonical part of the last stage under clientMu and
 // returns what may be queued once presentation finishes. The request's retained
 // params are detached first, because reply consumes the correlation entry.
@@ -249,17 +265,7 @@ func (p *StdioPump) prepareDelivery(f *frame) (replyDelivery, retainedParams, bo
 		p.clientMu.Unlock()
 		return replyDelivery{}, params, true, evict
 	}
-	// The agent's unanswered requests are not in load history, so the reply that
-	// restores their session carries them. Only for the connection that asked,
-	// and only once the load succeeded (a recovered "already loaded" counts).
-	// A session/resume restores the same way a session/load does.
-	if f.isReply && (f.origin.method == "session/load" || f.origin.method == "session/resume") &&
-		f.origin.gen == p.connGen && bound && (f.resumed || f.probe.Error == nil) {
-		if n := len(out); n > 0 && p.loadRecovery != nil {
-			out[n-1] = p.stampTurnLocked(f.origin.loadSession, out[n-1])
-		}
-		out = p.restoreLocked(f.origin.loadSession, out)
-	}
+	out = p.restoreAttachLocked(f, out, bound)
 	var deliveredGen int64
 	if bound {
 		deliveredGen = p.connGen

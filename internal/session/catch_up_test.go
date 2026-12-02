@@ -504,6 +504,33 @@ func TestRecoveredLoadCarriesTurnActive(t *testing.T) {
 	}
 }
 
+func TestRecoveredLoadCursorStopsAtEndOfReplay(t *testing.T) {
+	pump := heldPump()
+	gen, client := connect(t, pump)
+	load := sendAs(t, pump, gen, loadA)
+	line := `{"jsonrpc":"2.0","id":` + load + `,"error":{"message":"already loaded"}}`
+	f := &frame{line: line, out: []string{line}}
+	f.probe, f.ok = parseFrameProbe([]byte(line))
+	f.origin, f.isReply = pump.reqIDs.peek(f.probe)
+	pump.applyLoadRecovery(f)
+
+	// The client can send a prompt after recovery has copied the replay.
+	pump.prepareOutbound(gen, promptRequest("ses_a", "after replay"))
+	pump.forward(f)
+
+	_, res := catchUpOf(t, readFrames(t, pump, client, 2)[1])
+	if res.HeadSeq != 0 || !res.TurnActive {
+		t.Fatalf("recovered reply = %+v, want empty replay cursor and active turn", res)
+	}
+	if err := pump.WriteToAgent(gen, catchUpResume(res.Epoch, int(res.HeadSeq))); err != nil {
+		t.Fatal(err)
+	}
+	got := readFrames(t, pump, client, 2)
+	if !strings.Contains(got[0], `"text":"after replay"`) {
+		t.Fatalf("next catch-up missed the prompt: %q", got)
+	}
+}
+
 // A turn whose reply the agent wrote before the load reply is over by the time
 // the load reply is stamped.
 func TestLoadReplyAfterPromptReplyReportsIdle(t *testing.T) {

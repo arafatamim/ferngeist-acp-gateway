@@ -51,6 +51,10 @@ against the code.
   credential if the pairing cannot be saved. The challenge can be retried.
   (2026-12-02)
 
+- [semantic] A recovered ACP `session/load` reply reports the cursor at the
+  end of its replay, so the next catch-up can include updates buffered after
+  that replay was assembled. (2026-12-02)
+
 - [semantic] `GET /v1/projects`, `GET /v1/worktrees` and
   `GET /v1/worktrees/{worktreeId}` require both `read` and `control`, which
   normal pairing already grants. (2026-11-27)

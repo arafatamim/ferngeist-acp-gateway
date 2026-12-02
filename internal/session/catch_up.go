@@ -82,26 +82,35 @@ func (p *StdioPump) withTurnLocked(sid string, res catchUpResult) catchUpResult 
 // so a reattaching client learns in band whether a turn is still running. gap
 // is true: the reply replays nothing, the load's history does. The reply is
 // returned unchanged when it has no object result. Caller holds clientMu.
-func (p *StdioPump) stampTurnLocked(sid, reply string) string {
-	cursor := p.loadRecovery.head(sid)
-	res := p.withTurnLocked(sid, catchUpResult{Epoch: cursor.Epoch, HeadSeq: cursor.HeadSeq, Gap: true})
-	stamped, _ := withReplyMeta(reply, catchUpMetaKey, res)
-	return stamped
+func (p *StdioPump) stampTurnLocked(sid, reply string, recovered bool) string {
+	res := p.withTurnLocked(sid, catchUpResult{Gap: true})
+	if !recovered {
+		cursor := p.loadRecovery.head(sid)
+		res.Epoch, res.HeadSeq = cursor.Epoch, cursor.HeadSeq
+	}
+	return withReplyCatchUp(reply, res, recovered)
 }
 
-// withReplyMeta sets result._meta[key] on a JSON-RPC reply, keeping the
-// result's other members and the agent's own _meta keys; a null result becomes
-// an object. ok is false, with reply unchanged, when the result is not an object.
-func withReplyMeta(reply, key string, value any) (string, bool) {
+// withReplyCatchUp sets the catch-up block on a JSON-RPC reply, keeping its
+// other result and metadata members; a null result becomes an object.
+func withReplyCatchUp(reply string, res catchUpResult, recovered bool) string {
 	var msg, result, meta map[string]json.RawMessage
 	if json.Unmarshal([]byte(reply), &msg) != nil || msg == nil {
-		return reply, false
+		return reply
 	}
 	if raw := msg["result"]; len(raw) > 0 && json.Unmarshal(raw, &result) != nil {
-		return reply, false
+		return reply
 	}
 	if raw := result["_meta"]; len(raw) > 0 && json.Unmarshal(raw, &meta) != nil {
-		return reply, false
+		return reply
+	}
+	if recovered {
+		// The synthesized cursor belongs to the replay. Prompts can enter the buffer after it was copied.
+		var cursor loadCursor
+		if json.Unmarshal(meta[catchUpMetaKey], &cursor) != nil {
+			return reply
+		}
+		res.Epoch, res.HeadSeq = cursor.Epoch, cursor.HeadSeq
 	}
 	if result == nil {
 		result = make(map[string]json.RawMessage)
@@ -110,16 +119,16 @@ func withReplyMeta(reply, key string, value any) (string, bool) {
 		meta = make(map[string]json.RawMessage)
 	}
 	var err error
-	if meta[key], err = json.Marshal(value); err != nil {
-		return reply, false
+	if meta[catchUpMetaKey], err = json.Marshal(res); err != nil {
+		return reply
 	}
 	result["_meta"], _ = json.Marshal(meta) // decoded RawMessages remain valid JSON
 	msg["result"], _ = json.Marshal(result)
 	out, err := json.Marshal(msg)
 	if err != nil {
-		return reply, false
+		return reply
 	}
-	return string(out), true
+	return string(out)
 }
 
 // catchUpReplyFrame builds the session/resume result the gateway answers with.
