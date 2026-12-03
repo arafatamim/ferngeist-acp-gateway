@@ -222,7 +222,7 @@ func (s *Server) handleSessionWebSocket(deviceCtx context.Context, w http.Respon
 		return
 	}
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, wsAcceptOptions())
 	if err != nil {
 		s.logger.Warn("websocket accept failed", "error", err)
 		return

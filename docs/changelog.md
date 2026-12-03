@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] The ACP and turn-stream WebSockets negotiate `permessage-deflate`
+  when the client offers it (the Ferngeist app does, via OkHttp). Frames are
+  unchanged in meaning; only their on-wire size differs, which matters most for
+  a reconnecting client's history replay over a relayed path. Clients that do
+  not offer the extension are served uncompressed, exactly as before.
+  (2026-12-03)
 - [additive] The authenticated admin API can provision a proof-bound device on
   a loopback-only gateway without creating a pairing challenge. (2026-12-02)
 - [semantic] Device revocation reports storage failures instead of

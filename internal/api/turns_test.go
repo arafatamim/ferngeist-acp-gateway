@@ -797,3 +797,29 @@ func TestTurnStreamClosesASlowConsumerWith4408(t *testing.T) {
 		}
 	}
 }
+
+// TestTurnStreamSkipsCompressionWhenNotOffered proves the extension stays
+// opt-in per client: an older client that does not offer permessage-deflate
+// still opens the stream, uncompressed, instead of being rejected.
+func TestTurnStreamSkipsCompressionWhenNotOffered(t *testing.T) {
+	server := newTestServer()
+	_, device, httpSrv := newTurnStreamServer(t, server)
+
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+device.Token)
+	wsURL := "ws" + strings.TrimPrefix(httpSrv.URL, "http") + "/v1/turns/stream"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatalf("websocket.Dial(%s) error = %v", wsURL, err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+
+	if extensions := resp.Header.Get("Sec-WebSocket-Extensions"); extensions != "" {
+		t.Fatalf("Sec-WebSocket-Extensions = %q, want empty", extensions)
+	}
+	readTurnStreamOpen(t, conn)
+}

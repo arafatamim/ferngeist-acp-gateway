@@ -116,7 +116,7 @@ func (s *Server) handleTurnStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer sub.Close()
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, wsAcceptOptions())
 	if err != nil {
 		s.logger.Warn("turn stream upgrade failed", "device_id", credential.DeviceID, "error", err)
 		return

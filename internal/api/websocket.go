@@ -20,6 +20,21 @@ const (
 	wsKeepAlivePingWait = 10 * time.Second
 )
 
+// wsAcceptOptions is the origin policy and compression every gateway socket
+// uses. Compression is offered to clients that request permessage-deflate: an
+// ACP history replay is one JSON-text frame per buffered update, and the same
+// few keys repeat across tens of thousands of them, so a relayed path (Tailscale
+// Funnel, mobile) pays for every one. Negotiation is opt-in per client, so a
+// client that does not offer it, or an older gateway that ignores the offer,
+// behaves exactly as before. Context takeover reuses the 32 KiB window between
+// frames for the best ratio; its fixed cost is trivial next to an agent process.
+func wsAcceptOptions() *websocket.AcceptOptions {
+	return &websocket.AcceptOptions{
+		InsecureSkipVerify: true,
+		CompressionMode:    websocket.CompressionContextTakeover,
+	}
+}
+
 // keepAliveWebSocket pings the client on a fixed interval until ctx is cancelled.
 // A ping that is not answered within wsKeepAlivePingWait is treated as a dead
 // peer: the connection is force-closed so the read loop returns and the session
