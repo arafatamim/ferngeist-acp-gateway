@@ -164,6 +164,7 @@ func (s *Server) handlePairComplete(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, pairing.ErrChallengeNotFound), errors.Is(err, pairing.ErrChallengeExpired):
 			writeError(w, http.StatusUnauthorized, "pairing failed")
 		default:
+			s.logger.Error("complete pairing failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "failed to complete pairing")
 		}
 		return

@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [additive] Every successful `session/load` and `session/resume` reply now
+  carries `_meta["ferngeist/catchUp"]` with `epoch`, `headSeq`, `turnActive`,
+  `turnStartedAt` and `gap: true`, so a reattaching client learns whether a
+  turn is still running. A reply without the block means the turn state is
+  unknown. (2026-11-30)
+
 - [semantic] The ACP and turn-stream WebSockets negotiate `permessage-deflate`
   when the client offers it (the Ferngeist app does, via OkHttp). Frames are
   unchanged in meaning; only their on-wire size differs, which matters most for
