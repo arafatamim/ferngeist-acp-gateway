@@ -1,3 +1,18 @@
+## [2.3.0] - 2026-12-03
+
+### 🚀 Features
+
+- *(pairing)* Provision proof-bound devices on loopback
+
+### 🐛 Bug Fixes
+
+- *(session)* Report turn state on load and resume replies
+- *(session)* Preserve recovered load replay cursor
+- *(api)* Log failed pairing completion and changelog catch-up block
+
+### ⚡ Performance
+
+- *(api)* Negotiate permessage-deflate on gateway WebSockets
 ## [2.1.0] - 2026-11-17
 
 ### 🚀 Features
