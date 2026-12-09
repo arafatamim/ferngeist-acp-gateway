@@ -264,7 +264,12 @@ func (s *Server) handleAdminPairingCancel(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleAdminDevices(w http.ResponseWriter, _ *http.Request) {
-	devices := s.pairing.ListDevices()
+	devices, err := s.pairing.ListDevices()
+	if err != nil {
+		s.logger.Error("list paired devices failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "paired device list unavailable")
+		return
+	}
 	response := make([]adminDeviceResponse, 0, len(devices))
 	for _, device := range devices {
 		response = append(response, adminDeviceResponse{
@@ -329,6 +334,10 @@ func (s *Server) handleAdminDeviceRevoke(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		s.logger.Error("revoke paired device failed", "device_id", deviceID, "error", err)
+		if errors.Is(err, pairing.ErrCredentialStore) {
+			writeError(w, http.StatusServiceUnavailable, "paired device store unavailable")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to revoke paired device")
 		return
 	}

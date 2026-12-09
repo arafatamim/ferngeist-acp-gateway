@@ -2,6 +2,7 @@ package pairing
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -126,7 +127,9 @@ func TestHardExpiryCutsOffDeviceWhenStorageIsUnavailable(t *testing.T) {
 	if _, err := service.DeviceContext(device.DeviceID); err != ErrDeviceNotFound {
 		t.Fatalf("expired attach error = %v, want %v", err, ErrDeviceNotFound)
 	}
-	if devices := service.ListDevices(); len(devices) != 0 {
+	if devices, err := service.ListDevices(); err != nil {
+		t.Fatalf("ListDevices() error = %v", err)
+	} else if len(devices) != 0 {
 		t.Fatalf("expired device still listed: %d", len(devices))
 	}
 	if lifetime.Err() != context.Canceled {
@@ -359,5 +362,88 @@ func TestRotatedTokenSurvivesSecondRestart(t *testing.T) {
 	}
 	if _, err := second.ValidateCredential(recovered.Token); err != nil {
 		t.Fatalf("ValidateCredential(recovered token) error = %v", err)
+	}
+}
+
+// Provision and revoke must survive a real store close and reopen, not merely a
+// second service on the same open handle: a revoked row that reappears would
+// authenticate and refresh again after a restart.
+func TestProvisionAndRevokeSurviveStoreReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.db")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	open := func() (*storage.SQLiteStore, *Service) {
+		t.Helper()
+		store, err := storage.Open(path)
+		if err != nil {
+			t.Fatalf("storage.Open() error = %v", err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		return store, NewService(logger, store)
+	}
+
+	firstStore, first := open()
+	credential, err := first.ProvisionDevice("Pixel 9", "proof-key")
+	if err != nil {
+		t.Fatalf("ProvisionDevice() error = %v", err)
+	}
+	if err := firstStore.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	secondStore, second := open()
+	reloaded, err := second.ValidateCredential(credential.Token)
+	if err != nil {
+		t.Fatalf("ValidateCredential() after reopen error = %v", err)
+	}
+	if reloaded.DeviceID != credential.DeviceID {
+		t.Fatalf("reloaded DeviceID = %q, want %q", reloaded.DeviceID, credential.DeviceID)
+	}
+	if _, err := second.RevokeDevice(credential.DeviceID); err != nil {
+		t.Fatalf("RevokeDevice() error = %v", err)
+	}
+	if err := secondStore.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	_, third := open()
+	if _, err := third.ValidateCredential(credential.Token); !errors.Is(err, ErrCredentialInvalid) {
+		t.Fatalf("ValidateCredential() after revoke and reopen error = %v, want %v", err, ErrCredentialInvalid)
+	}
+	if _, err := third.RefreshCredential(credential.Token); !errors.Is(err, ErrCredentialInvalid) {
+		t.Fatalf("RefreshCredential() after revoke and reopen error = %v, want %v", err, ErrCredentialInvalid)
+	}
+	devices, err := third.ListDevices()
+	if err != nil {
+		t.Fatalf("ListDevices() error = %v", err)
+	}
+	if len(devices) != 0 {
+		t.Fatalf("revoked device reloaded after reopen: %d", len(devices))
+	}
+}
+
+// A store that cannot be read is not an empty store. Listing must surface the
+// failure instead of returning zero devices, and revoke must not turn a durable
+// row into a 404 the broker reads as confirmed absence.
+func TestListAndRevokeFailClosedWhenStoreCannotLoad(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatalf("storage.Open() error = %v", err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service := NewService(logger, store)
+	credential, err := service.ProvisionDevice("Pixel 9", "proof-key")
+	if err != nil {
+		t.Fatalf("ProvisionDevice() error = %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	unreadable := NewService(logger, store)
+	if devices, err := unreadable.ListDevices(); !errors.Is(err, ErrCredentialStore) {
+		t.Fatalf("ListDevices() = %v, %v, want %v", devices, err, ErrCredentialStore)
+	}
+	if _, err := unreadable.RevokeDevice(credential.DeviceID); !errors.Is(err, ErrCredentialStore) {
+		t.Fatalf("RevokeDevice() error = %v, want %v", err, ErrCredentialStore)
 	}
 }

@@ -1712,6 +1712,9 @@ disabled. The CLI reads the admin address and token from its environment.
 
 - `GET /admin/v1/devices`
   - Lists paired devices.
+  - `503` means the persisted device set could not be read. The response is not
+    a complete list, and its emptiness or absence must not be taken as proof
+    that no credential remains.
 
 - `POST /admin/v1/devices/provision`
   - Takes `deviceName` and `proofPublicKey` (P-256 ECDSA public key encoded as
@@ -1726,8 +1729,10 @@ disabled. The CLI reads the admin address and token from its environment.
   - Revokes a paired device, closes its ACP WebSockets, and invalidates its
     unused attach tokens. Its agent processes follow the normal disconnected
     session lifecycle.
-  - `200` confirms durable deletion; `404` confirms absence. `500` means
-    deletion could not be confirmed and can be retried.
+  - `200` confirms durable deletion; `404` confirms absence once the persisted
+    device set is known. `503` means that set could not be read, so absence is
+    unconfirmed. `500` means deletion could not be confirmed and can be
+    retried.
 
 ### Custom agent management
 

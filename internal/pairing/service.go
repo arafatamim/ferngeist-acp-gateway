@@ -48,6 +48,7 @@ var (
 	ErrCredentialExpired      = errors.New("gateway credential expired")
 	ErrCredentialGraceExpired = errors.New("gateway credential expired beyond grace period")
 	ErrCredentialScope        = errors.New("gateway credential does not allow this operation")
+	ErrCredentialStore        = errors.New("gateway credential store is unavailable")
 	ErrPairingNotArmed        = errors.New("pairing requires local approval")
 )
 
@@ -134,6 +135,10 @@ type Service struct {
 	// consults them, and only after proof-of-possession.
 	retired map[string]retiredToken
 	store   *storage.SQLiteStore
+	// credentialsLoaded is false while the durable credentials have never been
+	// read successfully. Until it is true the in-memory map is not a complete
+	// view, so it must not be reported as absence.
+	credentialsLoaded bool
 }
 
 type deviceLifetime struct {
@@ -190,7 +195,11 @@ func NewServiceWithOptions(logger *slog.Logger, store *storage.SQLiteStore, opti
 
 		deviceLifetimes: make(map[string]deviceLifetime),
 	}
-	service.loadPersistedCredentials()
+	if err := service.loadPersistedCredentials(); err != nil {
+		service.logger.Error("load persisted pairings failed", "error", err)
+	} else {
+		service.credentialsLoaded = true
+	}
 	return service
 }
 
@@ -607,10 +616,13 @@ func (c Credential) RequireScope(scope string) error {
 	return ErrCredentialScope
 }
 
-func (s *Service) ListDevices() []Credential {
+func (s *Service) ListDevices() ([]Credential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.ensureCredentialsLoadedLocked(); err != nil {
+		return nil, err
+	}
 	s.pruneExpiredCredentialsLocked(s.now().UTC())
 	devices := make([]Credential, 0, len(s.credentials))
 	for _, credential := range s.credentials {
@@ -622,7 +634,7 @@ func (s *Service) ListDevices() []Credential {
 		}
 		return devices[i].DeviceName < devices[j].DeviceName
 	})
-	return devices
+	return devices, nil
 }
 
 // DeviceContext is cancelled when the pairing for deviceID is removed.
@@ -646,6 +658,11 @@ func (s *Service) RevokeDevice(deviceID string) (Credential, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// 404 is the broker's proof that no credential remains. Without a complete
+	// load it would instead hide a durable row that can authenticate again.
+	if err := s.ensureCredentialsLoadedLocked(); err != nil {
+		return Credential{}, err
+	}
 	credential, ok := s.credentials[deviceID]
 	if err := s.deletePersistedCredentialLocked(deviceID); err != nil {
 		return Credential{}, err
@@ -804,16 +821,16 @@ func (r challengeRecord) toStatus() ChallengeStatus {
 }
 
 // loadPersistedCredentials restores still-valid gateway credentials so paired
-// devices are not forced to re-pair after every daemon restart.
-func (s *Service) loadPersistedCredentials() {
+// devices are not forced to re-pair after every daemon restart. A failure here
+// leaves the in-memory map incomplete; callers must not treat it as absence.
+func (s *Service) loadPersistedCredentials() error {
 	if s.store == nil {
-		return
+		return nil
 	}
 
 	records, err := s.store.ListPairings(context.Background())
 	if err != nil {
-		s.logger.Error("load persisted pairings failed", "error", err)
-		return
+		return fmt.Errorf("list persisted pairings: %w", err)
 	}
 
 	now := s.now().UTC()
@@ -858,6 +875,22 @@ func (s *Service) loadPersistedCredentials() {
 			}
 		}
 	}
+	return nil
+}
+
+// ensureCredentialsLoadedLocked retries the durable read after a failed startup
+// load, and refuses to let an unread store look like an empty one. Caller holds
+// s.mu.
+func (s *Service) ensureCredentialsLoadedLocked() error {
+	if s.credentialsLoaded {
+		return nil
+	}
+	if err := s.loadPersistedCredentials(); err != nil {
+		s.logger.Error("load persisted pairings failed", "error", err)
+		return fmt.Errorf("%w: %w", ErrCredentialStore, err)
+	}
+	s.credentialsLoaded = true
+	return nil
 }
 
 // shouldReapPersistedCredential mirrors shouldReapCredential for stored rows:

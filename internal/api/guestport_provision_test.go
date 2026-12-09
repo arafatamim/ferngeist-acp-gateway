@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/pairing"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
@@ -207,5 +208,71 @@ func TestAdminRevocationDoesNotAcknowledgeFailedDelete(t *testing.T) {
 	revoke(http.StatusNotFound)
 	if _, err := server.pairing.ValidateCredential(device.Token); err == nil {
 		t.Fatal("revoked device returned after reloading the store")
+	}
+}
+
+// A load the gateway cannot complete must not look like an empty device list:
+// an empty 200 or a 404 from the admin surface is the broker's proof that no
+// credential survives, and a durable row that only failed to parse is neither.
+func TestAdminDevicesFailClosedWhenPersistedCredentialsCannotLoad(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gateway.db")
+	store, err := storage.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	server := newTestServerWithStore(dir, store)
+	device := pairDeviceResponse(t, server)
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`UPDATE paired_devices SET expires_at = 'not-a-timestamp' WHERE device_id = ?`, device.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	server.pairing = pairing.NewService(server.logger, store)
+
+	devices := func(want int) adminDevicesResponse {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.AdminHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/admin/v1/devices", nil))
+		if response.Code != want {
+			t.Fatalf("device list status = %d, want %d: %s", response.Code, want, response.Body)
+		}
+		var listed adminDevicesResponse
+		if err := json.Unmarshal(response.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		return listed
+	}
+	revoke := func(want int) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.AdminHandler().ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/admin/v1/devices/"+device.DeviceID, nil))
+		if response.Code != want {
+			t.Fatalf("revoke status = %d, want %d: %s", response.Code, want, response.Body)
+		}
+	}
+
+	devices(http.StatusServiceUnavailable)
+	revoke(http.StatusServiceUnavailable)
+
+	// Repairing the row must be enough: the next list retries the load, so the
+	// refused revoke is visible instead of silently reported as absence.
+	if _, err := db.Exec(`UPDATE paired_devices SET expires_at = ? WHERE device_id = ?`,
+		device.ExpiresAt.UTC().Format(time.RFC3339Nano), device.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if listed := devices(http.StatusOK); len(listed.Devices) != 1 || listed.Devices[0].DeviceID != device.DeviceID {
+		t.Fatalf("devices after repaired load = %+v, want the paired device", listed.Devices)
+	}
+	revoke(http.StatusOK)
+	revoke(http.StatusNotFound)
+	server.pairing = pairing.NewService(server.logger, store)
+	if listed := devices(http.StatusOK); len(listed.Devices) != 0 {
+		t.Fatalf("devices after confirmed revoke and restart = %+v, want none", listed.Devices)
 	}
 }

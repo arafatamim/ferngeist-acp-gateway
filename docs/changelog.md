@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] `GET /admin/v1/devices` returns `503` instead of an empty `200`
+  when the persisted pairings cannot be read, and `DELETE
+  /admin/v1/devices/{deviceId}` returns `503` instead of `404` in that state, so
+  an unreadable store is never reported as authoritative absence. The next
+  successful request retries the load. (2026-12-09)
+
 - [additive] Every successful `session/load` and `session/resume` reply now
   carries `_meta["ferngeist/catchUp"]` with `epoch`, `headSeq`, `turnActive`,
   `turnStartedAt` and `gap: true`, so a reattaching client learns whether a
