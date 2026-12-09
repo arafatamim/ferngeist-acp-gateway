@@ -65,6 +65,8 @@ type InstallOptions struct {
 	PublicURL string
 	// Path is the executable search path captured at installation.
 	Path string
+	// XDG holds the XDG base directories captured at installation.
+	XDG XDGDirs `json:",omitzero"`
 	// TailscaleMode is written into the service environment; "off" writes
 	// nothing. Valid: "off", "auto", "cli", "tsnet".
 	TailscaleMode string
@@ -161,6 +163,7 @@ func NormalizeInstallOptions(options InstallOptions) InstallOptions {
 		Port:          port,
 		PublicURL:     strings.TrimSpace(options.PublicURL),
 		Path:          options.Path,
+		XDG:           options.XDG,
 		TailscaleMode: strings.TrimSpace(options.TailscaleMode),
 	}
 }
@@ -307,6 +310,9 @@ func saveInstallOptions(configDir string, options InstallOptions) error {
 		return err
 	}
 	options.Path = path
+	if options.XDG, err = serviceXDG(configDir); err != nil {
+		return err
+	}
 	data, err := json.MarshalIndent(NormalizeInstallOptions(options), "", "  ")
 	if err != nil {
 		return err
@@ -343,4 +349,45 @@ func servicePath(configDir string) (string, error) {
 		return saved.Path, nil
 	}
 	return os.Getenv("PATH"), nil
+}
+
+// XDGDirs are the XDG base directories the service exports to agents. systemd
+// and launchd leave them unset, and some agents (omp) then read a different
+// config and credential store than they do from the user's shell.
+type XDGDirs struct {
+	ConfigHome string `json:",omitempty"`
+	DataHome   string `json:",omitempty"`
+	StateHome  string `json:",omitempty"`
+	CacheHome  string `json:",omitempty"`
+}
+
+type xdgVar struct {
+	key   string
+	value *string
+}
+
+func (x *XDGDirs) vars() []xdgVar {
+	return []xdgVar{
+		{"XDG_CONFIG_HOME", &x.ConfigHome},
+		{"XDG_DATA_HOME", &x.DataHome},
+		{"XDG_STATE_HOME", &x.StateHome},
+		{"XDG_CACHE_HOME", &x.CacheHome},
+	}
+}
+
+// serviceXDG captures the installing shell's XDG directories. A variable the
+// installer lacks keeps its saved value: package hooks reinstall from a
+// minimal environment that would otherwise drop them.
+func serviceXDG(configDir string) (XDGDirs, error) {
+	saved, err := readInstallOptions(configDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return XDGDirs{}, err
+	}
+	dirs := saved.XDG
+	for _, v := range dirs.vars() {
+		if current := os.Getenv(v.key); current != "" {
+			*v.value = current
+		}
+	}
+	return dirs, nil
 }

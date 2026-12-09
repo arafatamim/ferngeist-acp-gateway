@@ -60,6 +60,12 @@ func execOpenRCState(account openrcAccount, req openrcStateRequest) (openrcState
 		"PATH=" + os.Getenv("PATH"),
 		"FERNGEIST_GATEWAY_PRESERVE_INSTALL_PATH=" + os.Getenv("FERNGEIST_GATEWAY_PRESERVE_INSTALL_PATH"),
 	}
+	// The worker writes the service env file; it captures XDG dirs like PATH.
+	for _, v := range (&XDGDirs{}).vars() {
+		if value := os.Getenv(v.key); value != "" {
+			cmd.Env = append(cmd.Env, v.key+"="+value)
+		}
+	}
 	cmd.Stdin = bytes.NewReader(data)
 	if req.needsBinary() {
 		binary, err := os.Open("/proc/self/exe")

@@ -426,6 +426,15 @@ func writeLinuxEnvFile(paths linuxPaths, options InstallOptions) error {
 		// systemd's EnvironmentFile parser and OpenRC's child shell.
 		lines = append(lines, `PATH="`+escapeShellQuoted(path)+`"`)
 	}
+	xdg, err := serviceXDG(paths.configDir)
+	if err != nil {
+		return err
+	}
+	for _, v := range xdg.vars() {
+		if *v.value != "" {
+			lines = append(lines, v.key+`="`+escapeShellQuoted(*v.value)+`"`)
+		}
+	}
 	// A persisted remote URL must not survive into a LAN-only service: it
 	// would otherwise keep advertising the old tailnet URL.
 	if includePublicURL(options) {

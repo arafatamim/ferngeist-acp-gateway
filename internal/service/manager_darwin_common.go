@@ -430,6 +430,15 @@ func darwinEnv(paths darwinPaths, options InstallOptions) ([]darwinEnvEntry, err
 	if path != "" {
 		env = append(env, darwinEnvEntry{"PATH", path})
 	}
+	xdg, err := serviceXDG(paths.configDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range xdg.vars() {
+		if *v.value != "" {
+			env = append(env, darwinEnvEntry{v.key, *v.value})
+		}
+	}
 	// A persisted remote URL must not survive into a LAN-only service: it
 	// would otherwise keep advertising the old tailnet URL.
 	if includePublicURL(options) {

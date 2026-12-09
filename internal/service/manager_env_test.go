@@ -106,3 +106,33 @@ func TestWriteLinuxEnvFileKeepsExplicitPublicURLOnLocalhost(t *testing.T) {
 		t.Fatalf("env file must keep an explicit public URL on a loopback host:\n%s", content)
 	}
 }
+
+func TestLinuxServiceEnvironmentCapturesXDGAndKeepsSavedWhenUnset(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "/saved/data")
+	t.Setenv("XDG_CONFIG_HOME", "/saved/config")
+	if err := saveInstallOptions(dir, InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// A package-hook reinstall: config is unset, data changed.
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_DATA_HOME", "/new data")
+	paths := linuxPaths{configDir: dir, envPath: filepath.Join(dir, "daemon.env")}
+	if err := writeLinuxEnvFile(paths, InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(paths.envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`XDG_CONFIG_HOME="/saved/config"`, `XDG_DATA_HOME="/new data"`} {
+		if !strings.Contains(string(content), "\n"+want+"\n") {
+			t.Fatalf("env file missing %s:\n%s", want, content)
+		}
+	}
+	if strings.Contains(string(content), "XDG_STATE_HOME") {
+		t.Fatalf("env file sets unset XDG_STATE_HOME:\n%s", content)
+	}
+}
