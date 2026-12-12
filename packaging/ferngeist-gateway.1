@@ -332,6 +332,53 @@ The daemon stopped because its binary was replaced during an upgrade. This is
 the
 .B EX_TEMPFAIL
 status; restart the daemon.
+.SH FAQ
+.SS "Why can the host still suspend after I enable lingering?"
+Lingering keeps the systemd user service running after logout. Polkit can
+still deny its sleep inhibitor when the gateway user has no login session.
+An administrator can replace
+.B GATEWAY_USER
+with the service account and save this rule at the path shown below.
+.PP
+.nf
+/etc/polkit\-1/rules.d/50\-ferngeist\-inhibit.rules
+
+polkit.addRule(function(action, subject) {
+    if (subject.user === "GATEWAY_USER" &&
+        (action.id === "org.freedesktop.login1.inhibit\-block\-sleep" ||
+         action.id === "org.freedesktop.login1.inhibit\-block\-idle")) {
+        return polkit.Result.YES;
+    }
+});
+.fi
+.PP
+The grant applies to every process under that account and survives package
+upgrades. Remove the rule file to revoke it.
+.PP
+Start a remote turn while logged out and run
+.B systemd\-inhibit \-\-list
+from another session after 30 seconds. Look for
+.B ferngeist\-gateway
+blocking idle and sleep. The gateway warns only once per run if it
+cannot acquire the lock.
+.SS "Why did APT or pacman enable LAN access or leave me without a service?"
+A fresh package install enables LAN access when the post\-install script can
+identify the invoking user. Upgrades reuse saved options. If the script has
+no user to register, run
+.B ferngeist\-gateway daemon install
+as the account that should run it. That command defaults to localhost on a
+fresh install. The package leaves the sleep inhibitor grant to the administrator.
+.SS "Why does an agent work in my shell but not in the installed service?"
+The service uses the PATH saved at install time. If you installed an agent
+or runtime somewhere new, run
+.B ferngeist\-gateway daemon install \-\-keep\-settings
+from the shell where it works. On systemd, keep custom settings in
+.I config/daemon.override.env
+next to
+.IR daemon.env .
+Reinstalling regenerates
+.IR daemon.env ,
+and the unit loads the override file afterward.
 .SH NOTES
 The gateway runs as the same operating\-system user as the daemon. Pairing a
 device therefore grants that device the same access to the project directories

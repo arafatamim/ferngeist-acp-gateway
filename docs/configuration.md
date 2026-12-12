@@ -48,8 +48,45 @@ Foreground runs inherit the shell environment directly.
 | `FERNGEIST_GATEWAY_SESSION_MAX_DISCONNECTED_SECONDS` | Silence TTL for disconnected sessions, measured from the later of disconnect or last agent output; running turns use this bound. Extended to at least 24h only while an unanswered agent request awaits the client | `900` (15 min) |
 | `FERNGEIST_GATEWAY_MAX_SESSIONS_PER_DEVICE` | Max concurrent sessions per device | `7` |
 | `FERNGEIST_GATEWAY_PROGRESS_INTERVAL_SECONDS` | Minimum seconds between live progress pushes while the agent is mid-turn | `15` |
-| `FERNGEIST_GATEWAY_KEEP_AWAKE` | Keep the host from idle-sleeping while any agent turn is running (`systemd-inhibit` on Linux, `caffeinate` on macOS, `SetThreadExecutionState` on Windows); engages and drops within 30s of a turn starting or ending. Set to `0`/`false` to disable | `true` |
+| `FERNGEIST_GATEWAY_KEEP_AWAKE` | Keep the host from idle-sleeping while any agent turn is running (`systemd-inhibit` on Linux, `caffeinate` on macOS, `SetThreadExecutionState` on Windows). Allow up to 30s for the gateway to acquire or release the inhibitor. See [Linux keep-awake without a login session](#linux-keep-awake-without-a-login-session). Set to `0`/`false` to disable | `true` |
 | `FERNGEIST_GATEWAY_FRAME_LOG` | Toggle raw ACP JSON-RPC frame logging; when `1`, every client→agent and agent→client frame is appended to `<log dir>/<agent>-agent.log` as newline-delimited JSON, rotated by `FERNGEIST_GATEWAY_LOG_MAX_BYTES`/`FERNGEIST_GATEWAY_LOG_MAX_BACKUPS` | unset (disabled) |
+
+### Linux keep-awake without a login session
+
+When the gateway runs as a lingering systemd user service, polkit may require
+interactive authentication for `systemd-inhibit`. If logind denies the request,
+the host can still suspend during a turn. An administrator can opt in by saving
+the rule below as `/etc/polkit-1/rules.d/50-ferngeist-inhibit.rules`. Replace
+`GATEWAY_USER` with the Linux username running `ferngeist-gateway.service`.
+The rule grants these two inhibitor permissions to every process running as that
+user. Remove the file to revoke the grant. See the [polkit rules reference].
+
+```javascript
+polkit.addRule(function(action, subject) {
+    if (subject.user === "GATEWAY_USER" &&
+        (action.id === "org.freedesktop.login1.inhibit-block-sleep" ||
+         action.id === "org.freedesktop.login1.inhibit-block-idle")) {
+        return polkit.Result.YES;
+    }
+});
+```
+
+Run this check as the gateway user, without `sudo`. It requests the same lock
+from a transient user service and releases it immediately. Exit status 0
+confirms the request was authorized.
+
+```sh
+systemd-run --user --wait --pipe --collect -- systemd-inhibit \
+  --what=idle:sleep --mode=block --who=ferngeist-check \
+  --why='Verify keep-awake authorization' true
+```
+
+With the gateway user logged out of the desktop, start a remote turn that runs
+for at least 30 seconds. Run `systemd-inhibit --list` from another session and
+look for `ferngeist-gateway` holding a `block` lock for `sleep` and `idle`.
+The entry should disappear within 30 seconds after all turns finish.
+
+[polkit rules reference]: https://polkit.pages.freedesktop.org/polkit/polkit.8.html
 
 ## Update settings
 

@@ -73,6 +73,46 @@ ferngeist-gateway logs -f --tail 50  # recent daemon log, then follow
 Prefer not to install a service? Run it in the foreground with
 `ferngeist-gateway daemon run --remote` (or `--lan`).
 
+## FAQ
+
+<details>
+<summary>Why can the host still suspend after I enable lingering?</summary>
+
+Lingering keeps the systemd user service running after logout. Polkit can still
+deny its sleep inhibitor when the gateway user has no login session. A host
+administrator can authorize the gateway account once. The grant applies to all
+processes under that account and survives package upgrades.
+
+To check it, start a remote turn while logged out and run `systemd-inhibit --list`
+from another session after 30 seconds. Look for `ferngeist-gateway` blocking idle
+and sleep. The gateway warns only once per run if it can't acquire the lock.
+[Polkit setup and verification](docs/configuration.md#linux-keep-awake-without-a-login-session)
+
+</details>
+
+<details>
+<summary>Why did APT or pacman enable LAN access or leave me without a service?</summary>
+
+A fresh package install enables LAN access when the post-install script can
+identify the invoking user. Upgrades reuse saved options. If the script has no
+user to register, run `ferngeist-gateway daemon install` as the account that
+should run it. That command defaults to localhost on a fresh install. The
+package leaves the sleep inhibitor grant to the administrator.
+[Installation guide](docs/install.md#linux)
+
+</details>
+
+<details>
+<summary>Why does an agent work in my shell but not in the installed service?</summary>
+
+The service uses the `PATH` saved at install time. If you installed an agent or
+runtime somewhere new, run `ferngeist-gateway daemon install --keep-settings`
+from the shell where it works. On systemd, keep custom settings in
+`config/daemon.override.env` next to `daemon.env`. Reinstalling regenerates
+`daemon.env`, and the unit loads the override file afterward.
+
+</details>
+
 ## Other ways to expose the gateway
 
 If you'd rather not use Tailscale, put any tunnel or reverse proxy in front of
