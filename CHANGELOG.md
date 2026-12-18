@@ -1,3 +1,14 @@
+## [2.3.1] - 2026-12-18
+
+### 🐛 Bug Fixes
+
+- *(service)* Capture XDG base dirs into the service environment
+- *(pairing)* Report an unreadable device store as 503, not absence
+- *(session)* Keep the client socket alive through bulky replays
+
+### 📚 Documentation
+
+- *(linux)* Explain gateway setup edge cases
 ## [2.3.0] - 2026-12-03
 
 ### 🚀 Features
