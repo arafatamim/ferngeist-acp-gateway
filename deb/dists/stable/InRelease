@@ -1,0 +1,41 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Fri, 18 Dec 2026 13:40:09 +0000
+Label: Ferngeist
+Origin: Ferngeist
+Suite: stable
+MD5Sum:
+ ae45fa4da4ab5586c0e5135df6543998              148 Release
+ ca6d3ecafbe6a8ab5976bd8b1102c46a             4104 main/binary-amd64/Packages
+ 1f674e8dade2f584af5682c7792f028d             1436 main/binary-amd64/Packages.gz
+ ca6d3ecafbe6a8ab5976bd8b1102c46a             4104 main/binary-arm64/Packages
+ 1f674e8dade2f584af5682c7792f028d             1436 main/binary-arm64/Packages.gz
+SHA1:
+ 245058408be59ffaa0ba7d9d40624fb514241394              148 Release
+ c279539059d1101ecd5b7afc3caca23b5799cb67             4104 main/binary-amd64/Packages
+ 59a92d7f7dd9c32dcaedadc0a7157d990399572a             1436 main/binary-amd64/Packages.gz
+ c279539059d1101ecd5b7afc3caca23b5799cb67             4104 main/binary-arm64/Packages
+ 59a92d7f7dd9c32dcaedadc0a7157d990399572a             1436 main/binary-arm64/Packages.gz
+SHA256:
+ 6193ef570ecd1694910529e07800d9c8c90580a8ace1c8be0e769249d737c29c              148 Release
+ 2253a0d63a01fb1275153854b38b30389c44c6af404d4080e2ff8e1b37cb4ba2             4104 main/binary-amd64/Packages
+ b19d18a780e6d4a8af1df4b572db554605e5c03a7cd70683f1732d46c15b396e             1436 main/binary-amd64/Packages.gz
+ 2253a0d63a01fb1275153854b38b30389c44c6af404d4080e2ff8e1b37cb4ba2             4104 main/binary-arm64/Packages
+ b19d18a780e6d4a8af1df4b572db554605e5c03a7cd70683f1732d46c15b396e             1436 main/binary-arm64/Packages.gz
+SHA512:
+ 796ba8988c6cb0af22118924986e182d272ac899a6c3170f44e6b27f5f5f33c179210c9822d9fba19d9594fd93338ee7e8de1da784af99d536101ca90a3f3027              148 Release
+ 4c81fa9c8e826363b5ad421c342cafde3c01b712038f4506afc3d45f1abe901d8bbb8bffaff471586c63008a9be2a693890b8d72269d95c7a00ba70a6dcc47e2             4104 main/binary-amd64/Packages
+ a3fc05fa37437f0e95c22edc59a738820b999c5211859864b2ab5041cd0b014806a73049aa0b4ba87c9ea5dec4ef80695e8a869641976fdcc96cea82796c7bcc             1436 main/binary-amd64/Packages.gz
+ 4c81fa9c8e826363b5ad421c342cafde3c01b712038f4506afc3d45f1abe901d8bbb8bffaff471586c63008a9be2a693890b8d72269d95c7a00ba70a6dcc47e2             4104 main/binary-arm64/Packages
+ a3fc05fa37437f0e95c22edc59a738820b999c5211859864b2ab5041cd0b014806a73049aa0b4ba87c9ea5dec4ef80695e8a869641976fdcc96cea82796c7bcc             1436 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQRtZpM0YZqoMQFFf1IHiJyOljdWhgUCayU3uQAKCRAHiJyOljdW
+hi/4AQD7tE9d/Ti6InJSg+OZmFH+agwQBt9HyD/ikvY/OpysdwD+LhlhESUiIPCW
+dzv2xfJ3gDyasCYfVVUCIDjQscVhfw8=
+=pgHh
+-----END PGP SIGNATURE-----
