@@ -1652,6 +1652,18 @@ prompt runs, and always fire on each tool call that completes or fails.
     updates followed it; after partial output it remains as the turn boundary.
     A gateway rewrite of an empty successful turn does
     not release it. Prompts without a clientId are forwarded as before.
+  - Bulky `session/update` payloads are slimmed before they are forwarded or
+    buffered, so a long session does not replay tens of megabytes on
+    `session/load` (Codex sends each generated image's base64 in `content`
+    and again in `rawOutput`):
+    - An `image` block over 64 KiB (in a message chunk's `content` or a tool
+      call's `content` items) whose `uri` is a clean absolute host path or
+      `file:` URI naming a regular file becomes
+      `{"type":"resource_link","uri":"file:///<path>","name":"<base name>","mimeType":"<the image's>","size":<file bytes>}`,
+      keeping its `annotations` and `_meta`. The client reads the bytes with
+      `GET /v1/files`. An image whose file is missing is left inline.
+    - Every string over 64 KiB inside a tool call's `rawOutput` becomes
+      `"[<n> bytes elided by gateway]"`; the rest of `rawOutput` is kept.
   - A request is answered on the connection that sent it. The reply to a
     request from a connection that has since been superseded is withheld (a
     prompt's turn then ends with `_ferngeist/turn_ended`), as are the

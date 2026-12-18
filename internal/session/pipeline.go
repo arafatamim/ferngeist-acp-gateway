@@ -88,7 +88,7 @@ type frame struct {
 // handleStdoutLine processes one complete agent stdout frame. The frame is
 // parsed once and passed through a fixed ordered list of stages:
 //
-//	request ids → ACP state → turn outcome → load recovery → notifications → forward
+//	bulky update → request ids → ACP state → turn outcome → load recovery → notifications → forward
 //
 // Every stage reads the same parse, so no two stages can disagree about what
 // the frame is, and each stage is a plain function call rather than a hook.
@@ -108,6 +108,7 @@ func (p *StdioPump) handleStdoutLine(line string) {
 
 	f := &frame{line: line, raw: []byte(line), out: []string{line}}
 	f.probe, f.ok = parseFrameProbe(f.raw)
+	p.slimBulkyUpdate(f)
 	// Request ids: which client request (if any) this frame answers. Read-only,
 	// so later stages can use the answer without consuming it.
 	f.origin, f.isReply = p.reqIDs.peek(f.probe)

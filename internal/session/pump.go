@@ -31,6 +31,32 @@ const acpWebSocketWriteTimeout = 30 * time.Second
 // old scanner cap so legitimate large frames (chat history, tool output) pass.
 const maxAgentFrameBytes = 64 << 20 // 64 MiB
 
+// clientWriteChunk is the largest piece of a frame handed to the WebSocket at
+// once. coder/websocket holds the connection's write lock for a whole frame and
+// gives the reader 5s to send a pong under it; a multi-MB replay frame (an image
+// tool call) on a slow link outlasted that, the failed pong killed the read
+// loop, and every session/load of such a transcript died in a reconnect loop.
+// Writing through a message writer fragments the frame so pongs go in between.
+const clientWriteChunk = 32 << 10 // 32 KiB
+
+// writeClientFrame writes frame as one WebSocket text message, fragmented when
+// it is larger than clientWriteChunk.
+func writeClientFrame(ctx context.Context, conn *websocket.Conn, frame string) error {
+	if len(frame) <= clientWriteChunk {
+		return conn.Write(ctx, websocket.MessageText, []byte(frame))
+	}
+	w, err := conn.Writer(ctx, websocket.MessageText)
+	if err != nil {
+		return err
+	}
+	for b := []byte(frame); len(b) > 0; b = b[min(len(b), clientWriteChunk):] {
+		if _, err := w.Write(b[:min(len(b), clientWriteChunk)]); err != nil {
+			return err
+		}
+	}
+	return w.Close()
+}
+
 // maxClientQueueBytes bounds the per-client outbound backlog. A session/load
 // history replay arrives as one burst (one frame per streamed chunk, so a long
 // transcript is tens of thousands of frames in milliseconds) while the phone
@@ -546,7 +572,7 @@ func (p *StdioPump) clientWriterLoop(ctx context.Context, conn *websocket.Conn, 
 			// the client receives the tail before the conn closes.
 			for _, frame := range q.take() {
 				writeCtx, cancel := context.WithTimeout(context.Background(), acpWebSocketWriteTimeout)
-				_ = conn.Write(writeCtx, websocket.MessageText, []byte(frame))
+				_ = writeClientFrame(writeCtx, conn, frame)
 				cancel()
 			}
 			return
@@ -554,7 +580,7 @@ func (p *StdioPump) clientWriterLoop(ctx context.Context, conn *websocket.Conn, 
 		}
 		for _, frame := range q.take() {
 			writeCtx, cancel := context.WithTimeout(context.Background(), acpWebSocketWriteTimeout)
-			err := conn.Write(writeCtx, websocket.MessageText, []byte(frame))
+			err := writeClientFrame(writeCtx, conn, frame)
 			cancel()
 			if err == nil {
 				p.lastClientWrite.Store(time.Now().UnixNano())

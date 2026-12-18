@@ -43,6 +43,16 @@ against the code.
 
 ## Unreleased
 
+- [semantic] Forwarded and buffered `session/update`s carry bulky images by
+  reference: an `image` block over 64 KiB whose `uri` names a regular file on
+  the gateway host becomes a `resource_link` to `file://<path>` (with `name`,
+  `mimeType`, `size`), which the client fetches through `GET /v1/files`; an
+  image whose file is missing stays inline. Strings over 64 KiB inside a tool
+  call's `rawOutput` become `"[<n> bytes elided by gateway]"`. A Codex image
+  session replayed each image twice (~90 MB on `session/load`), which a phone
+  could not receive in time. Ferngeist 1.8.0+ renders such links as image
+  cards; 1.7.x shows a file card. (2026-12-18)
+
 - [semantic] `GET /admin/v1/devices` returns `503` instead of an empty `200`
   when the persisted pairings cannot be read, and `DELETE
   /admin/v1/devices/{deviceId}` returns `503` instead of `404` in that state, so
