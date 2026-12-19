@@ -1589,7 +1589,7 @@ prompt runs, and always fire on each tool call that completes or fails.
     ```json
     {"jsonrpc":"2.0","method":"_ferngeist/turn_result","params":{"sessionId":"ses_abc","stopReason":"end_turn","usage":{"totalTokens":15},"durationMs":240000}}
     ```
-    A new `session/prompt` for the session clears the kept result, so a stale outcome never lands on a later turn. `session/resume` restores like `session/load`: unanswered agent requests are re-sent after its reply too. Clients that do not know the notification ignore it, as ACP requires for unknown notifications. Underscore-prefixed per ACP's extension rule, like `_ferngeist/turn_ended`.
+    This holds for a prompt sent on an earlier connection too. When turns overlap, the outcome of the latest-started one is kept, and none is kept while a newer prompt for the session is still running. A new `session/prompt` for the session clears the kept result, so a stale outcome never lands on a later turn. `session/resume` restores like `session/load`: unanswered agent requests are re-sent after its reply too. Clients that do not know the notification ignore it, as ACP requires for unknown notifications. Underscore-prefixed per ACP's extension rule, like `_ferngeist/turn_ended`.
   - Every `session/update` the gateway forwards or buffers carries
     `params.update._meta["ferngeist/seq"]`: a number counting the ACP session's
     updates from 1, merged into any `_meta` the agent sent. The gateway may

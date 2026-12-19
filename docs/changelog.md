@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] `_ferngeist/turn_result` is now also replayed for a turn that was
+  started on an earlier connection and finished while no client was attached;
+  before, such a turn's outcome was lost (a reconnect, then the app backgrounded
+  while the turn ran). When turns overlap, the latest-started one's outcome is
+  kept. (2026-12-20)
+
 - [semantic] A `$/cancel_request` whose `requestId` names no request still
   pending on the sending connection (already answered, or sent before a
   reconnect) is dropped instead of forwarded. Forwarded with the client's own

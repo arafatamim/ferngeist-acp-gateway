@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/coder/acp-go-sdk"
 )
@@ -20,11 +21,13 @@ type turnResult struct {
 	stopReason string
 	usage      *acp.Usage
 	durationMs int64
+	startedAt  time.Time
 }
 
-// storeTurnResult keeps res for ACP session sessionID, replacing any earlier
-// one. Empty session ids are never stored: without a session the result could
-// never be flushed to the right chat.
+// storeTurnResult keeps res for ACP session sessionID, replacing a kept result
+// of a turn that started no later: an older turn finishing last must not
+// replace a newer one's outcome. Empty session ids are never stored: without a
+// session the result could never be flushed to the right chat.
 func (p *StdioPump) storeTurnResult(sessionID string, res turnResult) {
 	if sessionID == "" {
 		return
@@ -33,6 +36,9 @@ func (p *StdioPump) storeTurnResult(sessionID string, res turnResult) {
 	defer p.turnMu.Unlock()
 	if p.turnResults == nil {
 		p.turnResults = make(map[string]turnResult)
+	}
+	if kept, ok := p.turnResults[sessionID]; ok && kept.startedAt.After(res.startedAt) {
+		return
 	}
 	p.turnResults[sessionID] = res
 }

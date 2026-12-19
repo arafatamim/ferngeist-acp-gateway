@@ -250,16 +250,18 @@ func (p *StdioPump) prepareDelivery(f *frame) (replyDelivery, retainedParams, bo
 	// A prompt that finishes while nobody is attached would lose its reply
 	// entirely (reply above already consumed the pending entry), taking the
 	// stop reason, usage and duration with it. Keep the outcome for the next
-	// attach instead; a new prompt for the session clears it. Only the
-	// current generation's prompt qualifies: an older one already ended its
-	// turn on whatever connection asked for it.
-	if !bound && f.isReply && f.origin.method == "session/prompt" && f.origin.gen == p.connGen &&
-		f.probe.Result != nil {
-		p.storeTurnResult(f.origin.promptSession, turnResult{
-			stopReason: string(f.probe.Result.StopReason),
-			usage:      f.probe.Result.Usage,
-			durationMs: time.Since(f.origin.startedAt).Milliseconds(),
-		})
+	// attach instead; a new prompt for the session clears it. That holds for a
+	// prompt from an earlier connection too: its turn_ended reaches only a bound
+	// client. A newer prompt still running in the chat supersedes it.
+	if !bound && f.isReply && f.origin.method == "session/prompt" && f.probe.Result != nil {
+		if latest, running := p.reqIDs.promptStartedAt(f.origin.promptSession); !running || !latest.After(f.origin.startedAt) {
+			p.storeTurnResult(f.origin.promptSession, turnResult{
+				stopReason: string(f.probe.Result.StopReason),
+				usage:      f.probe.Result.Usage,
+				durationMs: time.Since(f.origin.startedAt).Milliseconds(),
+				startedAt:  f.origin.startedAt,
+			})
+		}
 	}
 	if f.reject {
 		evict = p.rejectToClientLocked(f, out, bound)

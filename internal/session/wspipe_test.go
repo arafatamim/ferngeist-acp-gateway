@@ -14,7 +14,7 @@ import (
 // client-side conn the test reads from. The link is a net.Pipe, not TCP, so a
 // test can run inside a synctest bubble and fake the clock. wrap, when set,
 // wraps the server's end of the pipe (a slow link, say).
-func wsPipe(t *testing.T, mode websocket.CompressionMode, wrap func(net.Conn) net.Conn) (server, client *websocket.Conn) {
+func wsPipe(t testing.TB, mode websocket.CompressionMode, wrap func(net.Conn) net.Conn) (server, client *websocket.Conn) {
 	t.Helper()
 	l := &pipeListener{conns: make(chan net.Conn), done: make(chan struct{})}
 	serverCh := make(chan *websocket.Conn, 1)
