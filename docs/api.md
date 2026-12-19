@@ -1798,7 +1798,7 @@ the gateway's `serverTime`. Classify them by `code`, never by `error` text:
 | `code` | Meaning | Client action |
 |---|---|---|
 | `proof_expired` | Proof timestamp outside ±5 min of `serverTime` (clock skew) | Set offset from `serverTime`, re-sign with a fresh nonce, retry once. Keep the credential. |
-| `proof_replayed` | Nonce already used | Re-sign with a fresh nonce. Keep the credential. |
+| `proof_replayed` | Nonce already used, or this device sent more than 16384 proofs in the last 10 min | Re-sign with a fresh nonce; on repeats, back off. Keep the credential. |
 | `proof_required` / `proof_invalid` | Proof headers missing, malformed, or signature mismatch | Client bug or wrong key. Do not retry blindly. |
 | `credential_missing` / `credential_invalid` | No bearer token, or token unknown | Re-pair. |
 | `credential_expired` | Bearer token past validity | Call `POST /v1/auth/refresh`. |

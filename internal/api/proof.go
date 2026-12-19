@@ -56,8 +56,7 @@ func (s *Server) verifyCredentialProof(r *http.Request, rawToken string, credent
 		// Keep "proof expired" in the text: clients predating code match on it.
 		return &authError{code: proofExpired, message: fmt.Sprintf("gateway credential proof expired: client clock differs from the gateway's by %s (allowed ±%s)", timestamp.Sub(now).Round(time.Second), proofSkewWindow)}
 	}
-	nonceKey := credential.DeviceID + ":" + nonce
-	if s.proofNonces != nil && s.proofNonces.seen(nonceKey, now) {
+	if s.proofNonces != nil && s.proofNonces.seen(credential.DeviceID, nonce, now) {
 		return &authError{code: proofReplayed, message: "gateway credential proof replayed"}
 	}
 	bodyHash, err := requestBodyHash(r, jsonBodyLimit)
@@ -77,8 +76,12 @@ func (s *Server) verifyCredentialProof(r *http.Request, rawToken string, credent
 	if !ecdsa.VerifyASN1(publicKey, digest[:], signature) {
 		return &authError{code: proofInvalid, message: "gateway credential proof invalid"}
 	}
-	if s.proofNonces != nil && !s.proofNonces.use(nonceKey, now) {
-		return &authError{code: proofReplayed, message: "gateway credential proof replayed"}
+	if s.proofNonces != nil {
+		if fresh, full := s.proofNonces.use(credential.DeviceID, nonce, now); full {
+			return &authError{code: proofReplayed, message: "gateway credential proof refused: too many proofs from this device"}
+		} else if !fresh {
+			return &authError{code: proofReplayed, message: "gateway credential proof replayed"}
+		}
 	}
 	return nil
 }
@@ -167,65 +170,76 @@ func decodeProofBase64(value string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(strings.TrimSpace(value))
 }
 
+// maxProofNoncesPerDevice bounds the nonces remembered per device, about
+// 27 proofs a second sustained over the replay window.
+const maxProofNoncesPerDevice = 16384
+
 // proofNonceTracker prevents replay attacks by tracking used nonces per device
-// and rejecting any nonce that has been seen within the replay window.
+// and rejecting any nonce that has been seen within the replay window. A live
+// nonce is never evicted: that would let its request replay. A device at its
+// cap is refused instead, so a flood stalls only the device sending it.
 type proofNonceTracker struct {
 	mu        sync.Mutex
-	nonces    map[string]time.Time
+	nonces    map[string]map[string]time.Time // deviceID -> nonce -> expiry
 	lastSweep time.Time
 }
 
 // newProofNonceTracker creates an empty nonce tracker.
 func newProofNonceTracker() *proofNonceTracker {
-	return &proofNonceTracker{nonces: make(map[string]time.Time)}
+	return &proofNonceTracker{nonces: make(map[string]map[string]time.Time)}
 }
 
-// use checks whether a nonce has been used before. If not, it records the
-// nonce with an expiry time of now + proofReplayWindow. Expired nonces are
-// swept at most once per minute (amortized): a full-map scan on every request
-// is O(request-rate x window) and attacker-amplifiable. Returns false if the
-// nonce is a replay.
-func (t *proofNonceTracker) use(key string, now time.Time) bool {
-	if key == "" {
-		return false
+// use records a device's nonce until now + proofReplayWindow. fresh is false
+// for a replay; full reports the device is at its cap, and records nothing.
+// Expired nonces are swept at most once per minute (amortized): a full-map scan
+// on every request is O(request-rate x window) and attacker-amplifiable.
+func (t *proofNonceTracker) use(deviceID, nonce string, now time.Time) (fresh, full bool) {
+	if nonce == "" {
+		return false, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if now.Sub(t.lastSweep) >= time.Minute {
 		t.lastSweep = now
-		for existingKey, expiresAt := range t.nonces {
-			if !expiresAt.After(now) {
-				delete(t.nonces, existingKey)
-			}
-		}
-		// Hard cap: a flood of distinct nonces within one sweep window must
-		// not grow the map without bound.
-		const maxProofNonces = 16384
-		if len(t.nonces) > maxProofNonces {
-			// Evict arbitrary oldest-expired-ish entries; correctness holds
-			// because eviction only widens the replay window slightly.
-			for existingKey := range t.nonces {
-				delete(t.nonces, existingKey)
-				if len(t.nonces) <= maxProofNonces {
-					break
-				}
+		for id, nonces := range t.nonces {
+			if sweepExpiredNonces(nonces, now) == 0 {
+				delete(t.nonces, id)
 			}
 		}
 	}
-	if expiresAt, ok := t.nonces[key]; ok && expiresAt.After(now) {
-		return false
+	nonces := t.nonces[deviceID]
+	if expiresAt, ok := nonces[nonce]; ok && expiresAt.After(now) {
+		return false, false
 	}
-	t.nonces[key] = now.Add(proofReplayWindow)
-	return true
+	if nonces == nil {
+		nonces = make(map[string]time.Time)
+		t.nonces[deviceID] = nonces
+	}
+	// Only this device pays for the extra sweep, and only while at its cap.
+	if len(nonces) >= maxProofNoncesPerDevice && sweepExpiredNonces(nonces, now) >= maxProofNoncesPerDevice {
+		return false, true
+	}
+	nonces[nonce] = now.Add(proofReplayWindow)
+	return true, false
+}
+
+// sweepExpiredNonces deletes expired nonces and returns how many remain.
+func sweepExpiredNonces(nonces map[string]time.Time, now time.Time) int {
+	for nonce, expiresAt := range nonces {
+		if !expiresAt.After(now) {
+			delete(nonces, nonce)
+		}
+	}
+	return len(nonces)
 }
 
 // seen reports whether a nonce was already consumed without mutating state.
 // Used to fail fast before the ECDSA verify; the nonce is consumed by use()
 // only after a valid signature.
-func (t *proofNonceTracker) seen(key string, now time.Time) bool {
+func (t *proofNonceTracker) seen(deviceID, nonce string, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	expiresAt, ok := t.nonces[key]
+	expiresAt, ok := t.nonces[deviceID][nonce]
 	return ok && expiresAt.After(now)
 }
 

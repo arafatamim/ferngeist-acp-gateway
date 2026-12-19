@@ -49,6 +49,11 @@ against the code.
   id, it could cancel another live request the agent knows by that id.
   (2026-12-20)
 
+- [semantic] `proof_replayed` is also returned when a device has sent more than
+  16384 proofs in the last 10 minutes; the gateway no longer evicts live nonces
+  to make room, which let a flood replay another device's captured request.
+  (2026-12-20)
+
 - [semantic] Forwarded and buffered `session/update`s carry bulky images by
   reference: an `image` block over 64 KiB whose `uri` names a regular file on
   the gateway host becomes a `resource_link` to `file://<path>` (with `name`,
