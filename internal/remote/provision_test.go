@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/config"
@@ -40,74 +41,74 @@ func (n *fakeWaitableNode) WaitReady(context.Context) (*ipnstate.Status, error) 
 func (n *fakeWaitableNode) Close() error { n.closed = true; return nil }
 
 func TestWaitForLogin_keeps_polling_and_reports_once(t *testing.T) {
-	loginPollInterval = time.Millisecond
-	node := &fakeWaitableNode{authPolls: 4}
-	reports := 0
-	reportedURL := ""
-	start := make(chan struct{})
+	synctest.Test(t, func(t *testing.T) {
+		node := &fakeWaitableNode{authPolls: 4}
+		reports := 0
+		reportedURL := ""
+		start := make(chan struct{})
 
-	done := make(chan *ipnstate.Status, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		st, err := waitForLogin(context.Background(), node, func(url string) {
-			reports++
-			reportedURL = url
-			close(start)
-		})
-		if err != nil {
-			errCh <- err
-			return
+		done := make(chan *ipnstate.Status, 1)
+		errCh := make(chan error, 1)
+		go func() {
+			st, err := waitForLogin(context.Background(), node, func(url string) {
+				reports++
+				reportedURL = url
+				close(start)
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			done <- st
+		}()
+
+		<-start
+		if node.closed {
+			t.Fatal("node was closed while a login was pending; the login URL dies with it")
 		}
-		done <- st
-	}()
-
-	<-start
-	if node.closed {
-		t.Fatal("node was closed while a login was pending; the login URL dies with it")
-	}
-	if reports != 1 {
-		t.Fatalf("login reported %d times after first detection, want 1", reports)
-	}
-	if reportedURL != "https://login.tailscale.com/a/waitforlogin" {
-		t.Fatalf("reported URL = %q", reportedURL)
-	}
-
-	select {
-	case st := <-done:
-		if st.BackendState != "Running" {
-			t.Fatalf("BackendState = %q, want Running", st.BackendState)
+		if reports != 1 {
+			t.Fatalf("login reported %d times after first detection, want 1", reports)
 		}
-	case err := <-errCh:
-		t.Fatalf("waitForLogin returned error: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("waitForLogin never returned after login completed")
-	}
-	if node.closed {
-		t.Fatal("node was closed after login completed but before handoff")
-	}
+		if reportedURL != "https://login.tailscale.com/a/waitforlogin" {
+			t.Fatalf("reported URL = %q", reportedURL)
+		}
+
+		select {
+		case st := <-done:
+			if st.BackendState != "Running" {
+				t.Fatalf("BackendState = %q, want Running", st.BackendState)
+			}
+		case err := <-errCh:
+			t.Fatalf("waitForLogin returned error: %v", err)
+		}
+		if node.closed {
+			t.Fatal("node was closed after login completed but before handoff")
+		}
+	})
 }
 
 func TestWaitForLogin_aborts_on_cancel_and_closes_node(t *testing.T) {
-	loginPollInterval = time.Hour // must not matter: ctx wins
-	node := &fakeWaitableNode{authPolls: 1 << 30}
+	synctest.Test(t, func(t *testing.T) {
+		node := &fakeWaitableNode{authPolls: 1 << 30}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	errCh := make(chan error, 1)
-	go func() {
-		_, err := waitForLogin(ctx, node, nil)
-		errCh <- err
-	}()
-	time.Sleep(10 * time.Millisecond)
-	cancel()
+		ctx, cancel := context.WithCancel(context.Background())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := waitForLogin(ctx, node, nil)
+			errCh <- err
+		}()
+		time.Sleep(10 * time.Millisecond)
+		cancel()
 
-	select {
-	case err := <-errCh:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("error = %v, want context.Canceled", err)
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("waitForLogin ignored context cancellation")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("waitForLogin ignored context cancellation")
-	}
+	})
 }
 
 func TestWaitForLogin_surfaces_nonlogin_errors(t *testing.T) {

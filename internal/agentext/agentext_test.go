@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -310,123 +311,120 @@ func TestUnknownExtensionMethodTransforms(t *testing.T) {
 }
 
 func TestDeferredAdmissionIsBounded(t *testing.T) {
-	entered := make(chan struct{}, deferredWorkers)
-	release := make(chan struct{})
-	var completed atomic.Int64
-	engine := testEngine(t, Set{Transformers: []Transformer{
-		deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
-			select {
-			case entered <- struct{}{}:
-			default:
-			}
-			<-release
-			return Payload{}, nil
-		}),
-	}}, NewBudget(16<<20))
-	done := func(Payload, error) { completed.Add(1) }
-	body := testPayload(t, `{}`)
-	for range deferredWorkers {
-		if err := engine.SubmitTransform(context.Background(), listInput(body), done); err != nil {
-			t.Fatalf("submit worker job: %v", err)
-		}
-	}
-	for range deferredWorkers {
-		select {
-		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatal("workers never started")
-		}
-	}
-	for i := 0; i < deferredQueue; i++ {
-		if err := engine.SubmitTransform(context.Background(), listInput(body), done); err != nil {
-			t.Fatalf("submit queued job %d: %v", i, err)
-		}
-	}
-	if err := engine.SubmitTransform(context.Background(), listInput(body), done); !errors.Is(err, ErrSaturated) {
-		t.Fatalf("submit past the queue = %v, want ErrSaturated", err)
-	}
-	close(release)
-	waitFor(t, func() bool { return completed.Load() == deferredWorkers+deferredQueue })
-}
-
-func TestSharedBudgetSpansEngines(t *testing.T) {
-	body := testPayload(t, `{"v":"`+strings.Repeat("a", 30)+`"}`)
-	budget := NewBudget(2 * len(body.body))
-	entered := make(chan struct{}, deferredWorkers)
-	release := make(chan struct{})
-	var firstCalls, secondCalls atomic.Int64
-	newSet := func(calls *atomic.Int64) Set {
-		return Set{Transformers: []Transformer{
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan struct{}, deferredWorkers)
+		release := make(chan struct{})
+		var completed atomic.Int64
+		engine := testEngine(t, Set{Transformers: []Transformer{
 			deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
-				calls.Add(1)
-				entered <- struct{}{}
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
 				<-release
 				return Payload{}, nil
 			}),
-		}}
-	}
-	first := testEngine(t, newSet(&firstCalls), budget)
-	for range deferredWorkers {
-		if err := first.SubmitTransform(context.Background(), listInput(body), func(Payload, error) {}); err != nil {
-			t.Fatalf("first engine submit: %v", err)
+		}}, NewBudget(16<<20))
+		done := func(Payload, error) { completed.Add(1) }
+		body := testPayload(t, `{}`)
+		for range deferredWorkers {
+			if err := engine.SubmitTransform(context.Background(), listInput(body), done); err != nil {
+				t.Fatalf("submit worker job: %v", err)
+			}
 		}
-	}
-	for range deferredWorkers {
-		select {
-		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatal("first engine workers never started")
+		for range deferredWorkers {
+			<-entered
 		}
-	}
-	second := testEngine(t, newSet(&secondCalls), budget)
-	err := second.SubmitTransform(context.Background(), listInput(body), func(Payload, error) {
-		t.Error("second engine completion ran despite a full shared budget")
+		for i := 0; i < deferredQueue; i++ {
+			if err := engine.SubmitTransform(context.Background(), listInput(body), done); err != nil {
+				t.Fatalf("submit queued job %d: %v", i, err)
+			}
+		}
+		if err := engine.SubmitTransform(context.Background(), listInput(body), done); !errors.Is(err, ErrSaturated) {
+			t.Fatalf("submit past the queue = %v, want ErrSaturated", err)
+		}
+		close(release)
+		synctest.Wait()
+		if got := completed.Load(); got != deferredWorkers+deferredQueue {
+			t.Fatalf("completed = %d, want %d", got, deferredWorkers+deferredQueue)
+		}
 	})
-	if !errors.Is(err, ErrSaturated) {
-		t.Fatalf("second engine submit = %v, want ErrSaturated from the shared budget", err)
-	}
-	if firstCalls.Load() != deferredWorkers || secondCalls.Load() != 0 {
-		t.Fatalf("callbacks = %d/%d, want the second engine skipped", firstCalls.Load(), secondCalls.Load())
-	}
-	close(release)
+}
+
+func TestSharedBudgetSpansEngines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		body := testPayload(t, `{"v":"`+strings.Repeat("a", 30)+`"}`)
+		budget := NewBudget(2 * len(body.body))
+		entered := make(chan struct{}, deferredWorkers)
+		release := make(chan struct{})
+		var firstCalls, secondCalls atomic.Int64
+		newSet := func(calls *atomic.Int64) Set {
+			return Set{Transformers: []Transformer{
+				deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
+					calls.Add(1)
+					entered <- struct{}{}
+					<-release
+					return Payload{}, nil
+				}),
+			}}
+		}
+		first := testEngine(t, newSet(&firstCalls), budget)
+		for range deferredWorkers {
+			if err := first.SubmitTransform(context.Background(), listInput(body), func(Payload, error) {}); err != nil {
+				t.Fatalf("first engine submit: %v", err)
+			}
+		}
+		for range deferredWorkers {
+			<-entered
+		}
+		second := testEngine(t, newSet(&secondCalls), budget)
+		err := second.SubmitTransform(context.Background(), listInput(body), func(Payload, error) {
+			t.Error("second engine completion ran despite a full shared budget")
+		})
+		if !errors.Is(err, ErrSaturated) {
+			t.Fatalf("second engine submit = %v, want ErrSaturated from the shared budget", err)
+		}
+		if firstCalls.Load() != deferredWorkers || secondCalls.Load() != 0 {
+			t.Fatalf("callbacks = %d/%d, want the second engine skipped", firstCalls.Load(), secondCalls.Load())
+		}
+		close(release)
+	})
 }
 
 func TestEngineRetentionIsBounded(t *testing.T) {
-	entered := make(chan struct{}, deferredWorkers)
-	release := make(chan struct{})
-	engine := testEngine(t, Set{Transformers: []Transformer{
-		deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
-			select {
-			case entered <- struct{}{}:
-			default:
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan struct{}, deferredWorkers)
+		release := make(chan struct{})
+		engine := testEngine(t, Set{Transformers: []Transformer{
+			deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-release
+				return Payload{}, nil
+			}),
+		}}, NewBudget(1<<30))
+		big := testPayload(t, `"`+strings.Repeat("a", 200<<10)+`"`)
+		for range deferredWorkers {
+			if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); err != nil {
+				t.Fatalf("submit worker job: %v", err)
 			}
-			<-release
-			return Payload{}, nil
-		}),
-	}}, NewBudget(1<<30))
-	big := testPayload(t, `"`+strings.Repeat("a", 200<<10)+`"`)
-	for range deferredWorkers {
-		if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); err != nil {
-			t.Fatalf("submit worker job: %v", err)
 		}
-	}
-	for range deferredWorkers {
-		select {
-		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatal("workers never started")
+		for range deferredWorkers {
+			<-entered
 		}
-	}
-	// 2 executing + 3 queued fit the 1 MiB engine cap; the sixth does not.
-	for i := 0; i < 3; i++ {
-		if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); err != nil {
-			t.Fatalf("submit job %d: %v", i, err)
+		// 2 executing + 3 queued fit the 1 MiB engine cap; the sixth does not.
+		for i := 0; i < 3; i++ {
+			if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); err != nil {
+				t.Fatalf("submit job %d: %v", i, err)
+			}
 		}
-	}
-	if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); !errors.Is(err, ErrSaturated) {
-		t.Fatalf("submit past the engine cap = %v, want ErrSaturated", err)
-	}
-	close(release)
+		if err := engine.SubmitTransform(context.Background(), listInput(big), func(Payload, error) {}); !errors.Is(err, ErrSaturated) {
+			t.Fatalf("submit past the engine cap = %v, want ErrSaturated", err)
+		}
+		close(release)
+	})
 }
 
 func TestOperationSizeIsBounded(t *testing.T) {
@@ -458,89 +456,73 @@ func TestOperationSizeIsBounded(t *testing.T) {
 }
 
 func TestDeferredDeadlineCompletesOnce(t *testing.T) {
-	engine := testEngine(t, Set{Transformers: []Transformer{
-		deferredList("list", KeepOriginal, func(ctx context.Context, in TransformInput) (Payload, error) {
-			<-ctx.Done()
-			return testPayload(t, `{"late":true}`), nil
-		}),
-	}}, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	type outcome struct {
-		body string
-		err  error
-	}
-	results := make(chan outcome, 1)
-	if err := engine.SubmitTransform(ctx, listInput(testPayload(t, `{"original":true}`)), func(p Payload, err error) {
-		results <- outcome{body: string(p.Bytes()), err: err}
-	}); err != nil {
-		t.Fatalf("SubmitTransform: %v", err)
-	}
-	select {
-	case got := <-results:
+	synctest.Test(t, func(t *testing.T) {
+		engine := testEngine(t, Set{Transformers: []Transformer{
+			deferredList("list", KeepOriginal, func(ctx context.Context, in TransformInput) (Payload, error) {
+				<-ctx.Done()
+				return testPayload(t, `{"late":true}`), nil
+			}),
+		}}, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		type outcome struct {
+			body string
+			err  error
+		}
+		results := make(chan outcome, 1)
+		if err := engine.SubmitTransform(ctx, listInput(testPayload(t, `{"original":true}`)), func(p Payload, err error) {
+			results <- outcome{body: string(p.Bytes()), err: err}
+		}); err != nil {
+			t.Fatalf("SubmitTransform: %v", err)
+		}
+		got := <-results
 		if got.err != nil {
 			t.Fatalf("completion error = %v, want KeepOriginal's nil", got.err)
 		}
 		if got.body != `{"original":true}` {
 			t.Fatalf("late result = %s, want the original body", got.body)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("completion never ran")
-	}
-	closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer closeCancel()
-	if err := engine.Close(closeCtx); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	select {
-	case <-results:
-		t.Fatal("completion ran twice")
-	default:
-	}
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer closeCancel()
+		if err := engine.Close(closeCtx); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		select {
+		case <-results:
+			t.Fatal("completion ran twice")
+		default:
+		}
+	})
 }
 
 func TestCloseStopsAdmissionAndReportsUncooperativeCallback(t *testing.T) {
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	engine := testEngine(t, Set{Transformers: []Transformer{
-		deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
-			close(entered)
-			<-release
-			return Payload{}, nil
-		}),
-	}}, nil)
-	if err := engine.SubmitTransform(context.Background(), listInput(testPayload(t, `{}`)), func(Payload, error) {}); err != nil {
-		t.Fatalf("SubmitTransform: %v", err)
-	}
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("worker never started")
-	}
-	shortCtx, shortCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer shortCancel()
-	if err := engine.Close(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("Close = %v, want context.DeadlineExceeded", err)
-	}
-	if err := engine.SubmitTransform(context.Background(), listInput(testPayload(t, `{}`)), func(Payload, error) {}); !errors.Is(err, ErrClosed) {
-		t.Fatalf("Submit after Close = %v, want ErrClosed", err)
-	}
-	close(release)
-	waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer waitCancel()
-	if err := engine.Close(waitCtx); err != nil {
-		t.Fatalf("second Close = %v", err)
-	}
-}
-
-// waitFor polls cond until it holds or the test times out.
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatal("condition never held")
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		engine := testEngine(t, Set{Transformers: []Transformer{
+			deferredList("list", KeepOriginal, func(context.Context, TransformInput) (Payload, error) {
+				close(entered)
+				<-release
+				return Payload{}, nil
+			}),
+		}}, nil)
+		if err := engine.SubmitTransform(context.Background(), listInput(testPayload(t, `{}`)), func(Payload, error) {}); err != nil {
+			t.Fatalf("SubmitTransform: %v", err)
 		}
-		time.Sleep(time.Millisecond)
-	}
+		<-entered
+		shortCtx, shortCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer shortCancel()
+		if err := engine.Close(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Close = %v, want context.DeadlineExceeded", err)
+		}
+		if err := engine.SubmitTransform(context.Background(), listInput(testPayload(t, `{}`)), func(Payload, error) {}); !errors.Is(err, ErrClosed) {
+			t.Fatalf("Submit after Close = %v, want ErrClosed", err)
+		}
+		close(release)
+		waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer waitCancel()
+		if err := engine.Close(waitCtx); err != nil {
+			t.Fatalf("second Close = %v", err)
+		}
+	})
 }

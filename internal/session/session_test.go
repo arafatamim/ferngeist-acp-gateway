@@ -8,14 +8,13 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
@@ -930,109 +929,78 @@ func TestInboundWriterDropped(t *testing.T) {
 // --- Pump (StdioPump) ---
 
 func TestPumpStdoutDrainLoopWithWebSocket(t *testing.T) {
-	serverCh := make(chan *websocket.Conn, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, aErr := websocket.Accept(w, r, nil)
-		if aErr != nil {
-			return
+	synctest.Test(t, func(t *testing.T) {
+		sc, _ := wsPipe(t, websocket.CompressionDisabled, nil)
+
+		r, w := io.Pipe()
+		pump := &StdioPump{
+			proc: &runtime.Process{
+				Stdin:  nopWriteCloser{},
+				Stdout: r,
+			},
+			runtimeID: "rt-drain-ws",
+			logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			appendLog: func(string, string, string) {},
 		}
-		serverCh <- c
-	}))
-	defer s.Close()
+		gen := pump.Attach()
+		if !pump.Bind(sc, gen) {
+			t.Fatal("Bind after Attach should succeed")
+		}
 
-	wsURL := "ws://" + s.Listener.Addr().String() + "/"
-	_, _, err := websocket.Dial(context.Background(), wsURL, nil)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
+		ctx, cancel := context.WithCancel(context.Background())
+		go pump.StdoutDrainLoop(ctx)
 
-	sc := <-serverCh
-	if sc == nil {
-		t.Fatal("server connection not established")
-	}
+		if _, err := w.Write([]byte("hello\n")); err != nil {
+			t.Fatalf("w.Write() error = %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 
-	r, w := io.Pipe()
-	pump := &StdioPump{
-		proc: &runtime.Process{
-			Stdin:  nopWriteCloser{},
-			Stdout: r,
-		},
-		runtimeID: "rt-drain-ws",
-		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		appendLog: func(string, string, string) {},
-	}
-	gen := pump.Attach()
-	if !pump.Bind(sc, gen) {
-		t.Fatal("Bind after Attach should succeed")
-	}
+		cancel()
+		if _, err := w.Write([]byte("second\n")); err != nil {
+			t.Fatalf("w.Write() error = %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go pump.StdoutDrainLoop(ctx)
-
-	if _, err := w.Write([]byte("hello\n")); err != nil {
-		t.Fatalf("w.Write() error = %v", err)
-	}
-	time.Sleep(50 * time.Millisecond)
-
-	cancel()
-	if _, err := w.Write([]byte("second\n")); err != nil {
-		t.Fatalf("w.Write() error = %v", err)
-	}
-	time.Sleep(50 * time.Millisecond)
-
-	w.Close()
-	r.Close()
-	sc.Close(websocket.StatusNormalClosure, "")
-	time.Sleep(10 * time.Millisecond)
+		w.Close()
+		r.Close()
+		sc.Close(websocket.StatusNormalClosure, "")
+		time.Sleep(10 * time.Millisecond)
+	})
 }
 
 func TestPumpStdoutDrainLoopWebSocketWriteError(t *testing.T) {
-	serverCh := make(chan *websocket.Conn, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, aErr := websocket.Accept(w, r, nil)
-		if aErr != nil {
-			return
+	synctest.Test(t, func(t *testing.T) {
+		sc, _ := wsPipe(t, websocket.CompressionDisabled, nil)
+		sc.Close(websocket.StatusNormalClosure, "")
+
+		r, w := io.Pipe()
+		pump := &StdioPump{
+			proc: &runtime.Process{
+				Stdin:  nopWriteCloser{},
+				Stdout: r,
+			},
+			runtimeID: "rt-drain-ws-err",
+			logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		}
-		serverCh <- c
-	}))
-	defer s.Close()
+		gen := pump.Attach()
+		if !pump.Bind(sc, gen) {
+			t.Fatal("Bind after Attach should succeed")
+		}
 
-	wsURL := "ws://" + s.Listener.Addr().String() + "/"
-	_, _, err := websocket.Dial(context.Background(), wsURL, nil)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
+		ctx, cancel := context.WithCancel(context.Background())
+		go pump.StdoutDrainLoop(ctx)
 
-	sc := <-serverCh
-	sc.Close(websocket.StatusNormalClosure, "")
+		if _, err := w.Write([]byte("hello\n")); err != nil {
+			t.Fatalf("w.Write() error = %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
 
-	r, w := io.Pipe()
-	pump := &StdioPump{
-		proc: &runtime.Process{
-			Stdin:  nopWriteCloser{},
-			Stdout: r,
-		},
-		runtimeID: "rt-drain-ws-err",
-		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-	}
-	gen := pump.Attach()
-	if !pump.Bind(sc, gen) {
-		t.Fatal("Bind after Attach should succeed")
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	go pump.StdoutDrainLoop(ctx)
-
-	if _, err := w.Write([]byte("hello\n")); err != nil {
-		t.Fatalf("w.Write() error = %v", err)
-	}
-	time.Sleep(100 * time.Millisecond)
-
-	cancel()
-	_, _ = w.Write([]byte("second\n"))
-	time.Sleep(50 * time.Millisecond)
-	w.Close()
-	r.Close()
+		cancel()
+		_, _ = w.Write([]byte("second\n"))
+		time.Sleep(50 * time.Millisecond)
+		w.Close()
+		r.Close()
+	})
 }
 
 // TestPumpStdoutDrainLoopOversizedFrame verifies that a single agent stdout
@@ -1041,91 +1009,73 @@ func TestPumpStdoutDrainLoopWebSocketWriteError(t *testing.T) {
 // loading a session" bug: a large session/update / session/load response made
 // bufio.Scanner exit with ErrTooLong, silently closing the WS.
 func TestPumpStdoutDrainLoopOversizedFrame(t *testing.T) {
-	serverCh := make(chan *websocket.Conn, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, aErr := websocket.Accept(w, r, nil)
-		if aErr != nil {
-			return
+	synctest.Test(t, func(t *testing.T) {
+		sc, client := wsPipe(t, websocket.CompressionDisabled, nil)
+		// The coder/websocket client-side default read limit is 32 KiB; the test
+		// receives a 2 MiB frame, so raise it.
+		client.SetReadLimit(-1) // unlimited: tests must not impose the server's limit
+
+		r, w := io.Pipe()
+		pump := &StdioPump{
+			proc: &runtime.Process{
+				Stdin:  nopWriteCloser{},
+				Stdout: r,
+			},
+			runtimeID: "rt-drain-ws-big",
+			logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			appendLog: func(string, string, string) {},
 		}
-		serverCh <- c
-	}))
-	defer s.Close()
+		gen := pump.Attach()
+		if !pump.Bind(sc, gen) {
+			t.Fatal("Bind after Attach should succeed")
+		}
 
-	wsURL := "ws://" + s.Listener.Addr().String() + "/"
-	client, _, err := websocket.Dial(context.Background(), wsURL, nil)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
-	defer client.Close(websocket.StatusNormalClosure, "")
-	// The coder/websocket client-side default read limit is 32 KiB; the test
-	// receives a 2 MiB frame, so raise it.
-	client.SetReadLimit(-1) // unlimited: tests must not impose the server's limit
+		ctx, cancel := context.WithCancel(context.Background())
+		go pump.StdoutDrainLoop(ctx)
+		defer cancel()
 
-	sc := <-serverCh
-	if sc == nil {
-		t.Fatal("server connection not established")
-	}
+		// A single line well over the old 1 MiB scanner cap. The old Scanner would
+		// exit with ErrTooLong here and close the WS; the streaming reader must
+		// pass it through (memory-bounded) and keep draining.
+		big := strings.Repeat("x", 2*1024*1024) // 2 MiB
+		if _, err := w.Write([]byte(big)); err != nil {
+			t.Fatalf("write big frame: %v", err)
+		}
+		if _, err := w.Write([]byte("\n")); err != nil {
+			t.Fatalf("write newline: %v", err)
+		}
+		if _, err := w.Write([]byte("after\n")); err != nil {
+			t.Fatalf("write after frame: %v", err)
+		}
+		// Closing the writer makes the reader see EOF after the buffered frames,
+		// so the reads below are deterministic (no reliance on flush timing).
+		if err := w.Close(); err != nil {
+			t.Fatalf("close pipe writer: %v", err)
+		}
 
-	r, w := io.Pipe()
-	pump := &StdioPump{
-		proc: &runtime.Process{
-			Stdin:  nopWriteCloser{},
-			Stdout: r,
-		},
-		runtimeID: "rt-drain-ws-big",
-		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		appendLog: func(string, string, string) {},
-	}
-	gen := pump.Attach()
-	if !pump.Bind(sc, gen) {
-		t.Fatal("Bind after Attach should succeed")
-	}
+		// The client must still receive the small frame after the oversized one,
+		// proving the drain loop survived and kept forwarding. The reader strips
+		// the newline delimiter, so the frame content matches the input exactly.
+		_, msg, err := client.Read(context.Background())
+		if err != nil {
+			t.Fatalf("client read (big frame): %v", err)
+		}
+		if string(msg) != big {
+			t.Fatalf("big frame mismatch: got %d bytes, want %d", len(msg), len(big))
+		}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go pump.StdoutDrainLoop(ctx)
-	defer cancel()
-
-	// A single line well over the old 1 MiB scanner cap. The old Scanner would
-	// exit with ErrTooLong here and close the WS; the streaming reader must
-	// pass it through (memory-bounded) and keep draining.
-	big := strings.Repeat("x", 2*1024*1024) // 2 MiB
-	if _, err := w.Write([]byte(big)); err != nil {
-		t.Fatalf("write big frame: %v", err)
-	}
-	if _, err := w.Write([]byte("\n")); err != nil {
-		t.Fatalf("write newline: %v", err)
-	}
-	if _, err := w.Write([]byte("after\n")); err != nil {
-		t.Fatalf("write after frame: %v", err)
-	}
-	// Closing the writer makes the reader see EOF after the buffered frames,
-	// so the reads below are deterministic (no reliance on flush timing).
-	if err := w.Close(); err != nil {
-		t.Fatalf("close pipe writer: %v", err)
-	}
-
-	// The client must still receive the small frame after the oversized one,
-	// proving the drain loop survived and kept forwarding. The reader strips
-	// the newline delimiter, so the frame content matches the input exactly.
-	_, msg, err := client.Read(context.Background())
-	if err != nil {
-		t.Fatalf("client read (big frame): %v", err)
-	}
-	if string(msg) != big {
-		t.Fatalf("big frame mismatch: got %d bytes, want %d", len(msg), len(big))
-	}
-
-	// Read deadline guards against a hang if the loop died before forwarding
-	// the small frame.
-	readCtx, readCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer readCancel()
-	_, msg, err = client.Read(readCtx)
-	if err != nil {
-		t.Fatalf("client read (after frame): %v", err)
-	}
-	if string(msg) != "after" {
-		t.Fatalf("after frame = %q, want %q", string(msg), "after")
-	}
+		// Read deadline guards against a hang if the loop died before forwarding
+		// the small frame.
+		readCtx, readCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer readCancel()
+		_, msg, err = client.Read(readCtx)
+		if err != nil {
+			t.Fatalf("client read (after frame): %v", err)
+		}
+		if string(msg) != "after" {
+			t.Fatalf("after frame = %q, want %q", string(msg), "after")
+		}
+	})
 }
 
 func TestPumpAttachBindDetach(t *testing.T) {
@@ -1188,32 +1138,11 @@ func TestPumpAttachBindDetach(t *testing.T) {
 	pump.clientMu.Unlock()
 }
 
-// newTestWSConn returns a server-side WebSocket connection backed by a real
-// local upgrade (a zero-value *websocket.Conn panics in CloseNow). The client
-// side is closed in cleanup.
+// newTestWSConn returns a server-side WebSocket connection (a zero-value
+// *websocket.Conn panics in CloseNow), closed in cleanup with its client.
 func newTestWSConn(t *testing.T) *websocket.Conn {
 	t.Helper()
-	serverCh := make(chan *websocket.Conn, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		serverCh <- c
-	}))
-	t.Cleanup(s.Close)
-
-	client, _, err := websocket.Dial(context.Background(), "ws://"+s.Listener.Addr().String()+"/", nil)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
-	t.Cleanup(func() { client.Close(websocket.StatusNormalClosure, "") })
-
-	sc := <-serverCh
-	if sc == nil {
-		t.Fatal("server connection not established")
-	}
-	t.Cleanup(func() { _ = sc.CloseNow() })
+	sc, _ := wsPipe(t, websocket.CompressionDisabled, nil)
 	return sc
 }
 
@@ -1464,75 +1393,79 @@ func TestDetachClientNotFound(t *testing.T) {
 }
 
 func TestPumpStdoutDrainLoop(t *testing.T) {
-	r, w := io.Pipe()
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
 
-	pump := &StdioPump{
-		proc: &runtime.Process{
-			Stdin:  nopWriteCloser{},
-			Stdout: r,
-		},
-		runtimeID: "rt-drain",
-		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		appendLog: func(string, string, string) {},
-	}
+		pump := &StdioPump{
+			proc: &runtime.Process{
+				Stdin:  nopWriteCloser{},
+				Stdout: r,
+			},
+			runtimeID: "rt-drain",
+			logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			appendLog: func(string, string, string) {},
+		}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go pump.StdoutDrainLoop(ctx)
+		ctx, cancel := context.WithCancel(context.Background())
+		go pump.StdoutDrainLoop(ctx)
 
-	_, err := w.Write([]byte("hello\n"))
-	if err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	time.Sleep(50 * time.Millisecond)
+		_, err := w.Write([]byte("hello\n"))
+		if err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		time.Sleep(50 * time.Millisecond)
 
-	cancel()
-	_, _ = w.Write([]byte("second\n"))
-	time.Sleep(50 * time.Millisecond)
+		cancel()
+		_, _ = w.Write([]byte("second\n"))
+		time.Sleep(50 * time.Millisecond)
 
-	w.Close()
-	r.Close()
-	time.Sleep(10 * time.Millisecond)
+		w.Close()
+		r.Close()
+		time.Sleep(10 * time.Millisecond)
+	})
 }
 
 func TestPumpStdoutDrainLoopWithFramesAndAppendLog(t *testing.T) {
-	r, w := io.Pipe()
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
 
-	var loggedMu sync.Mutex
-	var logged bool
-	pump := &StdioPump{
-		proc: &runtime.Process{
-			Stdin:  nopWriteCloser{},
-			Stdout: r,
-		},
-		runtimeID: "rt-drain-log",
-		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		appendLog: func(rid, stream, msg string) {
-			loggedMu.Lock()
-			logged = true
-			loggedMu.Unlock()
-		},
-	}
+		var loggedMu sync.Mutex
+		var logged bool
+		pump := &StdioPump{
+			proc: &runtime.Process{
+				Stdin:  nopWriteCloser{},
+				Stdout: r,
+			},
+			runtimeID: "rt-drain-log",
+			logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			appendLog: func(rid, stream, msg string) {
+				loggedMu.Lock()
+				logged = true
+				loggedMu.Unlock()
+			},
+		}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	go pump.StdoutDrainLoop(ctx)
+		ctx, cancel := context.WithCancel(context.Background())
+		go pump.StdoutDrainLoop(ctx)
 
-	_, _ = w.Write([]byte("line1\n"))
-	time.Sleep(50 * time.Millisecond)
+		_, _ = w.Write([]byte("line1\n"))
+		time.Sleep(50 * time.Millisecond)
 
-	cancel()
-	_, _ = w.Write([]byte("line2\n"))
-	time.Sleep(50 * time.Millisecond)
+		cancel()
+		_, _ = w.Write([]byte("line2\n"))
+		time.Sleep(50 * time.Millisecond)
 
-	w.Close()
-	r.Close()
-	time.Sleep(10 * time.Millisecond)
+		w.Close()
+		r.Close()
+		time.Sleep(10 * time.Millisecond)
 
-	loggedMu.Lock()
-	gotLogged := logged
-	loggedMu.Unlock()
-	if !gotLogged {
-		t.Error("expected appendLog to be called")
-	}
+		loggedMu.Lock()
+		gotLogged := logged
+		loggedMu.Unlock()
+		if !gotLogged {
+			t.Error("expected appendLog to be called")
+		}
+	})
 }
 
 func TestPumpInitializeCacheAlreadySet(t *testing.T) {

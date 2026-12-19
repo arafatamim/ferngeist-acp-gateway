@@ -6,8 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -19,31 +17,6 @@ import (
 	"github.com/coder/acp-go-sdk"
 	"github.com/coder/websocket"
 )
-
-// wsPair returns a connected server-side conn (what the pump binds) and the
-// client-side conn the test reads from.
-func wsPair(t *testing.T) (server, client *websocket.Conn) {
-	t.Helper()
-	serverCh := make(chan *websocket.Conn, 1)
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		serverCh <- c
-	}))
-	t.Cleanup(s.Close)
-	client, _, err := websocket.Dial(context.Background(), "ws://"+s.Listener.Addr().String()+"/", nil)
-	if err != nil {
-		t.Fatalf("Dial: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := client.CloseNow(); err != nil {
-			t.Errorf("close client websocket: %v", err)
-		}
-	})
-	return <-serverCh, client
-}
 
 // quietFrame is the sentinel readFrames pushes to prove nothing else was queued.
 const quietFrame = `{"jsonrpc":"2.0","method":"_test/quiet"}`
@@ -72,7 +45,7 @@ func readFrames(t *testing.T, p *StdioPump, c *websocket.Conn, n int) []string {
 // connect attaches and binds a fresh client, returning its generation and conn.
 func connect(t *testing.T, p *StdioPump) (int64, *websocket.Conn) {
 	t.Helper()
-	server, client := wsPair(t)
+	server, client := wsPipe(t, websocket.CompressionDisabled, nil)
 	gen := p.Attach()
 	if !p.Bind(server, gen) {
 		t.Fatal("Bind should succeed")

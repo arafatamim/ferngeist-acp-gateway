@@ -103,7 +103,7 @@ type waitableNode interface {
 }
 
 // loginPollInterval is how often the login wait re-checks node readiness.
-var loginPollInterval = 2 * time.Second
+const loginPollInterval = 2 * time.Second
 
 // waitForLogin keeps polling the node until it is Running, tolerating a
 // pending interactive login. The node MUST stay alive for its login URL to
