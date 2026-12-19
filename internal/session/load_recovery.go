@@ -391,7 +391,7 @@ func resumedFrame(acpSessionID string, replayed int, truncated bool) string {
 // valid JSON object.
 func rewriteResponseID(cached []byte, id json.RawMessage) ([]byte, bool) {
 	var resp map[string]json.RawMessage
-	if err := json.Unmarshal(cached, &resp); err != nil {
+	if err := json.Unmarshal(cached, &resp); err != nil || resp == nil { // JSON null leaves resp nil
 		return nil, false
 	}
 	if len(id) > 0 {

@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] A `$/cancel_request` whose `requestId` names no request still
+  pending on the sending connection (already answered, or sent before a
+  reconnect) is dropped instead of forwarded. Forwarded with the client's own
+  id, it could cancel another live request the agent knows by that id.
+  (2026-12-20)
+
 - [semantic] Forwarded and buffered `session/update`s carry bulky images by
   reference: an `image` block over 64 KiB whose `uri` names a regular file on
   the gateway host becomes a `resource_link` to `file://<path>` (with `name`,

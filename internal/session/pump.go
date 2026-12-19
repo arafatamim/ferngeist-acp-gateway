@@ -440,6 +440,9 @@ func (p *StdioPump) WriteToAgent(gen int64, payload []byte) error {
 		return nil
 	}
 	payload = p.prepareOutbound(gen, f)
+	if payload == nil {
+		return nil
+	}
 	if p.frameLog != nil {
 		p.frameLog.append(p.agentID, p.runtimeID, p.sessionID, "in", payload)
 	}

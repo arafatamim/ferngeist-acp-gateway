@@ -99,7 +99,8 @@ func ownerKey(gen int64, clientID json.RawMessage) string {
 // outbound rewrites a client->agent frame for connection gen and returns the
 // frame to forward: a request gets a fresh id (also set on f, for the stages
 // after this one), and a $/cancel_request is pointed at the id its target was
-// given. Replies to the agent's own requests carry the agent's ids and pass
+// given; one that matches no pending request of gen returns nil, to be dropped.
+// Replies to the agent's own requests carry the agent's ids and pass
 // unchanged, as does anything that does not parse.
 func (r *requestIDs) outbound(gen int64, f *clientFrame) []byte {
 	if f.fields == nil {
@@ -112,7 +113,12 @@ func (r *requestIDs) outbound(gen int64, f *clientFrame) []byte {
 		return f.raw
 	}
 	if f.ID == nil {
-		if f.Method == "$/cancel_request" && r.retargetCancel(gen, f) {
+		if f.Method == "$/cancel_request" {
+			if !r.retargetCancel(gen, f) {
+				// Its target was answered or sent on an earlier connection. Forwarded
+				// raw, the client's id could name another live agent-side request.
+				return nil
+			}
 			f.raw = marshalOr(f.fields, f.raw)
 		}
 		return f.raw
