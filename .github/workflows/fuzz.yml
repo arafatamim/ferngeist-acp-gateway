@@ -1,0 +1,53 @@
+name: Fuzz
+
+# Explores each fuzz target for a few minutes every night. Plain `go test` (CI)
+# already replays the seeds and the inputs saved under testdata/fuzz; this job
+# keeps looking for new failures as the code changes. A failing input is
+# uploaded as an artifact: commit it under the package's testdata/fuzz/<Target>/
+# so every later `go test` replays it.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: ./internal/session, target: FuzzRequestIDsNeverCrossWireConnections }
+          - { package: ./internal/session, target: FuzzPromptsReachTheAgentOnceAndEndOnTheAttachedClient }
+          - { package: ./internal/session, target: FuzzPumpSurvivesAnyFrames }
+          - { package: ./internal/session, target: FuzzAgentFrameRewritesKeepTheRest }
+          - { package: ./internal/workspace, target: FuzzResolveWithinRootStaysInRoot }
+          - { package: ./internal/api, target: FuzzSanitizeRawQueryRedactsEverySensitiveValue }
+          - { package: ./internal/pairing, target: FuzzCredentialLifecycleMatchesModel }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache-dependency-path: go.sum
+
+      - name: Fuzz
+        env:
+          CGO_ENABLED: "0"
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m ${{ matrix.package }}
+
+      - name: Upload failing input
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ matrix.package }}/testdata/fuzz/${{ matrix.target }}/
+          if-no-files-found: ignore

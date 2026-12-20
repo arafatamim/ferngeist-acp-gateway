@@ -202,6 +202,8 @@ Stdlib `testing` only — no assertion or mocking libraries. Hand-written fakes 
 
 Time-dependent tests over in-memory code (channels, `io.Pipe`, timers) run inside `testing/synctest`: `synctest.Test` fakes the clock, and `synctest.Wait` replaces sleep-and-poll. WebSocket tests get an in-memory link from `wsPipe` (`internal/session/wspipe_test.go`) so they can join the bubble. Real processes, TCP sockets and git shell-outs cannot, so those tests keep real time. Never add a mutable interval var just to speed up a test.
 
+Fuzz targets check properties, not just absence of panics, and a model-based target (`FuzzPromptsReachTheAgentOnceAndEndOnTheAttachedClient`) is the place to add reattach-protocol behaviour. A new `Fuzz*` target goes into the matrix in `.github/workflows/fuzz.yml`; a failing input it finds is committed under `testdata/fuzz/` as the regression test.
+
 Test names read as a behaviour sentence, e.g. `TestProcessExitDuringCloseSendsNoCrashPush`. Add tests next to changed logic — ACP frame handling, the stdio pump and history trimming, session close ordering, path resolution, pairing and token checks, migrations.
 
 **Never write tests for what the compiler already guarantees** — interface satisfaction, struct field assignment, constructor wiring, exhaustive constant lists. Same for getters that forward a field and assertions that only compile against the implementation.
