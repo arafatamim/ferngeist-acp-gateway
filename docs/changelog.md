@@ -43,6 +43,8 @@ against the code.
 
 ## Unreleased
 
+- [additive] The ACP WebSocket answers `_ferngeist/ping` locally so clients can check connectivity while an agent is busy.
+
 - [semantic] `_ferngeist/turn_result` is now also replayed for a turn that was
   started on an earlier connection and finished while no client was attached;
   before, such a turn's outcome was lost (a reconnect, then the app backgrounded

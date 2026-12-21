@@ -426,3 +426,25 @@ func liveSessions(p *StdioPump) []string {
 	slices.Sort(ids)
 	return ids
 }
+
+func TestForegroundPingAnsweredWithoutAgent(t *testing.T) {
+	var writes []string
+	pump := recordingPump(&writes)
+	gen, c := connect(t, pump)
+	for _, frame := range []string{
+		`{"jsonrpc":"2.0","id":42,"method":"_ferngeist/ping","params":{}}`,
+		`{"jsonrpc":"2.0","method":"_ferngeist/ping","params":{}}`,
+		`{"jsonrpc":"2.0","id":"abc","method":"_ferngeist/ping","params":{}}`,
+	} {
+		if err := pump.WriteToAgent(gen, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(writes) != 0 {
+		t.Fatalf("probe reached agent: %q", writes)
+	}
+	want := []string{`{"jsonrpc":"2.0","id":42,"result":{}}`, `{"jsonrpc":"2.0","id":"abc","result":{}}`}
+	if got := readFrames(t, pump, c, 2); !slices.Equal(got, want) {
+		t.Fatalf("ping replies = %q", got)
+	}
+}

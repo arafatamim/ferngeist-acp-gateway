@@ -421,6 +421,15 @@ func (p *StdioPump) queueClientReply(gen int64, build func() []string) {
 // from a superseded connection is withheld rather than sent to its successor.
 func (p *StdioPump) WriteToAgent(gen int64, payload []byte) error {
 	f := parseClientFrame(payload)
+	// A suspended agent must not hold up the client's connection check.
+	if f.Method == "_ferngeist/ping" {
+		if string(f.fields["jsonrpc"]) == `"2.0"` && len(f.ID) > 0 && strings.ContainsRune(`"-0123456789`, rune(f.ID[0])) {
+			p.queueClientReply(gen, func() []string {
+				return []string{`{"jsonrpc":"2.0","id":` + string(f.ID) + `,"result":{}}`}
+			})
+		}
+		return nil
+	}
 	if selector, ok := inboundSelector(f); ok {
 		effective, rejected := p.beforeState(p.drainContext(), selector, payload)
 		if rejected {
