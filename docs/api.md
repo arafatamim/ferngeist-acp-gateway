@@ -1548,7 +1548,7 @@ service reports gone (`404`/`410`) is deleted.
 | key         | meaning                                                              |
 |-------------|---------------------------------------------------------------------|
 | `title`     | notification title                                                  |
-| `body`      | notification body                                                   |
+| `body`      | notification body; for `turn_complete`, the agent's own summary of the turn when it wrote one (see below) |
 | `category`  | event kind — `turn_complete`, `permission_request`, `agent_error`, `agent_crash`, `progress`, `gateway_url`, or `gateway_update` |
 | `serverId`  | the gateway's `gatewayId` (from pairing); deep-links with `sessionId` |
 | `sessionId` | target ACP session (chat)                                           |
@@ -1560,6 +1560,27 @@ channel from `category`, suppresses one for the chat already on screen, and
 deep-links a tap only when it has **both** `serverId` and `sessionId`.
 `permission_request` also covers an agent asking for input (ACP
 `elicitation/create`).
+
+**Turn summaries.** The gateway asks each agent to end every turn with a
+one-sentence `<ferngeist-summary>` block. When the agent advertises
+`sessionCapabilities.systemPrompt`, the request goes into `systemPrompt` on
+`session/new`, `session/load` and `session/resume`: in `append` mode, or as one
+more text block after the client's own content, whose mode is kept. Otherwise,
+and when the client uses the older `_meta.systemPrompt`, it is appended to the
+first `session/prompt` of the ACP session (once per agent process, never to a
+slash command). When a
+turn ends with `end_turn` and the agent wrote one, `body` is that text: plain
+text on one line, at most 120 characters. Otherwise, and for every other stop
+reason, `body` says that the agent finished and, after 10 seconds, how long it
+took. The text can quote the conversation, so treat it as private on a lock
+screen. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns the request and the pushed
+summaries off.
+
+The gateway removes the request and the summary blocks from the message chunks
+and chat titles it sends, live and replayed, so a chunk can arrive split in two
+or not at all. A block with more message text after it was quoted by the agent
+and is kept. Compaction summaries are passed on as the agent wrote them. Clients
+that open the same chat without the gateway do see the request and the blocks.
 
 Delivery hints, as Web Push headers: every category is sent with
 `Urgency: high` and a 24 h TTL, except `progress`, which is sent with

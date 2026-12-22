@@ -33,6 +33,9 @@ type acpState struct {
 	// closeSupported records that initialize advertised
 	// sessionCapabilities.close.
 	closeSupported bool
+	// systemPromptSupported records that initialize advertised
+	// sessionCapabilities.systemPrompt, which always includes append mode.
+	systemPromptSupported bool
 
 	// sessionID is the ACP session id ("ses_…"), observed from the agent's
 	// session/new response or from any client frame that names one. It is sent
@@ -93,6 +96,7 @@ func (s *acpState) observeInitialize(probe frameProbe, raw []byte) {
 	if typed.Result.AgentCapabilities.SessionCapabilities.Close != nil {
 		s.closeSupported = true
 	}
+	s.systemPromptSupported = typed.Result.AgentCapabilities.SessionCapabilities.SystemPrompt != nil
 	if info := typed.Result.AgentInfo; info != nil {
 		name := info.Name
 		if info.Title != nil && *info.Title != "" {
@@ -124,6 +128,14 @@ func (s *acpState) closes() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeSupported
+}
+
+// takesSystemPrompt reports whether the agent advertised
+// sessionCapabilities.systemPrompt.
+func (s *acpState) takesSystemPrompt() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.systemPromptSupported
 }
 
 // observeSessionID caches the ACP session id the agent's session/new response

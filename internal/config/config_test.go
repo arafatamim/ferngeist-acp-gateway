@@ -108,6 +108,18 @@ func TestLoadUpdateCheckDisabledFalseString(t *testing.T) {
 	}
 }
 
+func TestLoadTurnSummariesAreOnUnlessDisabled(t *testing.T) {
+	if !Load().TurnSummaries {
+		t.Fatal("TurnSummaries should default to true")
+	}
+	for value, want := range map[string]bool{"1": true, "0": false, "false": false} {
+		t.Setenv("FERNGEIST_GATEWAY_TURN_SUMMARIES", value)
+		if got := Load().TurnSummaries; got != want {
+			t.Fatalf("TurnSummaries with %q = %v, want %v", value, got, want)
+		}
+	}
+}
+
 func TestLoadIncludesPairingSecurityDefaults(t *testing.T) {
 	cfg := Load()
 

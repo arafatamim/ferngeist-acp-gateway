@@ -156,6 +156,7 @@ func (rs *RuntimeSession) startPump(proc *runtime.Process, rec storage.SessionRe
 		},
 		reqIDs:           requestIDs{turnsChanged: rs.feed.Changed},
 		ProgressInterval: rs.cfg.ProgressInterval,
+		turnSummaries:    rs.cfg.TurnSummaries,
 		frameLog:         rs.frameLog,
 		loadRecovery:     newLoadRecovery(rs.logger),
 		ext:              bindExtensions(pumpCtx, rs.cfg, extensions, rec.AgentID, rec.RuntimeID, rec.SessionID),

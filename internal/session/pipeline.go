@@ -83,12 +83,19 @@ type frame struct {
 	// load recovery stage replaced the frame with buffered history plus a
 	// success it built itself.
 	resumed bool
+	// summary is the agent's own summary of the turn this reply ends, or "".
+	summary string
+}
+
+// replaceBody swaps the frame's bytes for a rewritten form of the same message.
+func (f *frame) replaceBody(raw []byte) {
+	f.line, f.raw, f.out = string(raw), raw, []string{string(raw)}
 }
 
 // handleStdoutLine processes one complete agent stdout frame. The frame is
 // parsed once and passed through a fixed ordered list of stages:
 //
-//	bulky update → request ids → ACP state → turn outcome → load recovery → notifications → forward
+//	bulky update → request ids → summary → ACP state → turn outcome → load recovery → notifications → forward
 //
 // Every stage reads the same parse, so no two stages can disagree about what
 // the frame is, and each stage is a plain function call rather than a hook.
@@ -117,7 +124,14 @@ func (p *StdioPump) handleStdoutLine(line string) {
 		p.answerRejectedAgentRequest(f)
 		return
 	}
+	for _, out := range p.filterSummary(f) {
+		p.runStages(out)
+	}
+}
 
+// runStages runs the stages after the summary stage, which can turn one agent
+// frame into none or several.
+func (p *StdioPump) runStages(f *frame) {
 	p.observeACPState(f)
 	p.recordOutcome(f)
 	p.applyLoadRecovery(f)
@@ -141,7 +155,10 @@ func (p *StdioPump) observeACPState(f *frame) {
 	if !handled {
 		return
 	}
-	f.line, f.raw, f.out, f.replaced = replacement, []byte(replacement), []string{replacement}, true
+	f.replaceBody([]byte(replacement))
+	f.replaced = true
+	// The turn failed, so the agent may not have kept the summary request.
+	p.summaryRequests.release(f.origin.promptSession, responseIDKey(*f.probe.ID))
 	// The replacement is a synthesized frame; re-probe it cheaply so the
 	// stages below see the frame actually forwarded.
 	if rp, ok := parseFrameProbe(f.raw); ok {

@@ -287,6 +287,19 @@ func (r *requestIDs) promptStartedAt(sessionID string) (time.Time, bool) {
 	return startedAt, ok
 }
 
+// loading reports whether a session/load for sessionID awaits its reply, so the
+// agent may be replaying history.
+func (r *requestIDs) loading(sessionID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, req := range r.pending {
+		if req.method == "session/load" && req.loadSession == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
 // liveTurn is one ACP session whose prompt awaits its reply.
 type liveTurn struct {
 	sessionID string

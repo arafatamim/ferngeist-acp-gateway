@@ -91,10 +91,11 @@ func promptDeliveredFrame(id json.RawMessage, clientID string) string {
 	return string(out)
 }
 
-// forgetPrompt releases delivery evidence and removes replay frames for a failed
+// forgetPrompt releases delivery evidence and the summary request, and removes replay frames for a failed
 // prompt only if no agent updates followed it.
 func (p *StdioPump) forgetPrompt(sessionID, clientID, requestID string) {
 	p.prompts.release(sessionID, clientID)
+	p.summaryRequests.release(sessionID, requestID)
 	if p.loadRecovery != nil {
 		p.loadRecovery.forgetPrompt(sessionID, requestID)
 	}

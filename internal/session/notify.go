@@ -92,7 +92,7 @@ func (p *StdioPump) notifyFrame(f *frame) {
 		p.endProgress(acpID)
 		// The user cancelled this turn themselves; telling them it ended is noise.
 		if probe.Result.StopReason != acp.StopReasonCancelled {
-			p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryTurnComplete, Title: "Turn Complete", Body: p.turnCompleteBody(f.origin)})
+			p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryTurnComplete, Title: "Turn Complete", Body: p.turnCompleteBody(f)})
 		}
 	case probe.Method == "session/request_permission":
 		p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryPermissionRequest, Title: "Permission Required", Body: p.AgentName("Your agent") + " needs approval to run a tool."})
@@ -116,13 +116,20 @@ func (p *StdioPump) notifyFrame(f *frame) {
 	}
 }
 
-// turnCompleteBody is the "Turn Complete" push text: the turn's length, e.g.
-// "Claude finished in 4m", once it ran at least 10s. Shorter turns keep the
-// plain body — "finished in 3s" is noise. origin carries the prompt's arrival
+// turnCompleteBody is the "Turn Complete" push text: the agent's own summary of
+// a turn it ended normally (a refusal or a token limit must not look like
+// success), else the turn's length, e.g. "Claude finished in 4m", once it ran
+// at least 10s. Shorter turns keep the plain body — "finished in 3s" is noise.
+// f.origin carries the prompt's arrival
 // time (zero for anything but a session/prompt reply).
-func (p *StdioPump) turnCompleteBody(origin pendingRequest) string {
-	if !origin.startedAt.IsZero() {
-		if d := time.Since(origin.startedAt); d >= 10*time.Second {
+func (p *StdioPump) turnCompleteBody(f *frame) string {
+	if p.turnSummaries && f.probe.Result.StopReason == acp.StopReasonEndTurn {
+		if body := push.SummaryBody(f.summary); body != "" {
+			return body
+		}
+	}
+	if !f.origin.startedAt.IsZero() {
+		if d := time.Since(f.origin.startedAt); d >= 10*time.Second {
 			return p.AgentName("Your agent") + " finished in " + formatPushDuration(d) + "."
 		}
 	}

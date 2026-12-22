@@ -43,6 +43,15 @@ against the code.
 
 ## Unreleased
 
+- [semantic] The `turn_complete` push `body` is the agent's own one-sentence
+  summary of the turn when it wrote one and the turn ended with `end_turn`;
+  otherwise it is unchanged. To get it, the gateway adds a request to
+  `systemPrompt` when it opens a session, or to the session's first
+  `session/prompt` when the agent takes no system prompt, and removes that
+  request and the
+  `<ferngeist-summary>` blocks from message chunks and chat titles. Clients need
+  no change. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns it off. (2026-12-23)
+
 - [additive] The ACP WebSocket answers `_ferngeist/ping` locally so clients can check connectivity while an agent is busy.
 
 - [semantic] `_ferngeist/turn_result` is now also replayed for a turn that was

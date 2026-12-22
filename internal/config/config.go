@@ -115,6 +115,9 @@ type Config struct {
 	// KeepAwake holds an OS sleep inhibitor while any agent turn is running.
 	// Defaults on.
 	KeepAwake bool
+	// TurnSummaries asks agents for a one-sentence summary of each turn and uses
+	// it as the turn-complete push text. Defaults on.
+	TurnSummaries bool
 	// TailscaleMode controls automatic remote access provisioning:
 	// "off" disables it, "auto" uses the tailscale CLI when available and
 	// falls back to an embedded tsnet node, "cli" forces the CLI path,
@@ -188,6 +191,7 @@ func Load() Config {
 	}
 	cfg.UpdateCheckEnabled = envBoolDefaultTrue("FERNGEIST_GATEWAY_UPDATE_CHECK_ENABLED")
 	cfg.KeepAwake = envBoolDefaultTrue("FERNGEIST_GATEWAY_KEEP_AWAKE")
+	cfg.TurnSummaries = envBoolDefaultTrue("FERNGEIST_GATEWAY_TURN_SUMMARIES")
 	return cfg.applySecurityDefaults()
 }
 

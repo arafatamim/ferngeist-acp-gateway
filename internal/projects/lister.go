@@ -17,6 +17,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/push"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/runtime"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/workspace"
 )
@@ -209,13 +210,26 @@ func (l *Lister) listAgent(ctx context.Context, id string) AgentLine {
 	for _, s := range sessions {
 		line.Chats = append(line.Chats, Chat{
 			SessionID: string(s.SessionId),
-			Title:     s.Title,
+			Title:     chatTitle(s.Title),
 			Cwd:       s.Cwd,
 			UpdatedAt: s.UpdatedAt,
 			Repo:      s.Cwd,
 		})
 	}
 	return line
+}
+
+// chatTitle drops the gateway's summary request from a title the agent made
+// from its first prompt.
+func chatTitle(title *string) *string {
+	if title == nil {
+		return nil
+	}
+	clean := push.TitleWithoutRequest(*title)
+	if clean == "" && *title != "" {
+		return nil
+	}
+	return &clean
 }
 
 func (line AgentLine) failed(status string, err error) AgentLine {

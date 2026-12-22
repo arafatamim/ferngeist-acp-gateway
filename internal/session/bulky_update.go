@@ -34,26 +34,34 @@ func (p *StdioPump) slimBulkyUpdate(f *frame) {
 	if !ok {
 		return
 	}
-	f.line, f.raw, f.out = string(out), out, []string{string(out)}
+	f.replaceBody(out)
 }
 
 // slimUpdateFrame rewrites params.update of a session/update frame; ok is false
 // when the frame has nothing to slim.
 func slimUpdateFrame(raw []byte, toolCall bool) (_ []byte, ok bool) {
+	return rewriteUpdate(raw, func(update map[string]json.RawMessage) bool {
+		changed := false
+		if content, linked := linkSavedImages(update["content"]); linked {
+			update["content"], changed = content, true
+		}
+		if toolCall {
+			if rawOutput, elided := elideLongStrings(update["rawOutput"]); elided {
+				update["rawOutput"], changed = rawOutput, true
+			}
+		}
+		return changed
+	})
+}
+
+// rewriteUpdate lets edit change params.update of a session/update frame; ok is
+// false when the frame has no object update or edit reports no change.
+func rewriteUpdate(raw []byte, edit func(update map[string]json.RawMessage) bool) (_ []byte, ok bool) {
 	var msg, params, update map[string]json.RawMessage
 	if json.Unmarshal(raw, &msg) != nil || json.Unmarshal(msg["params"], &params) != nil || json.Unmarshal(params["update"], &update) != nil {
 		return nil, false
 	}
-	changed := false
-	if content, linked := linkSavedImages(update["content"]); linked {
-		update["content"], changed = content, true
-	}
-	if toolCall {
-		if rawOutput, elided := elideLongStrings(update["rawOutput"]); elided {
-			update["rawOutput"], changed = rawOutput, true
-		}
-	}
-	if !changed {
+	if update == nil || !edit(update) {
 		return nil, false
 	}
 	var err error

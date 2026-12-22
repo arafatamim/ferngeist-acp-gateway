@@ -167,6 +167,16 @@ type StdioPump struct {
 	// promptWriteMu keeps an in-flight claim from being acknowledged as delivery.
 	promptWriteMu sync.Mutex
 
+	// Which ACP sessions were asked for turn summaries, and the message text
+	// held back while it may be one. See turn_summary.go. chatTexts belongs to
+	// the drain loop.
+	// turnSummaries off stops the requests and the use of summaries in pushes,
+	// never the filtering: a chat asked earlier still has the request in its
+	// history, so its agent keeps writing summaries.
+	turnSummaries   bool
+	summaryRequests summaryRequests
+	chatTexts       map[string]*chatText
+
 	// Resilient re-load support: buffers session/update history and recovers
 	// "already loaded" rejections from agents that keep the session loaded
 	// across a disconnect. See LoadRecovery. Nil when disabled.
@@ -260,6 +270,7 @@ drain:
 		}
 	}
 
+	p.releaseHeldText()
 	p.finishClient()
 }
 
@@ -452,12 +463,14 @@ func (p *StdioPump) WriteToAgent(gen int64, payload []byte) error {
 	if payload == nil {
 		return nil
 	}
+	payload = p.requestSummary(f, payload)
 	if p.frameLog != nil {
 		p.frameLog.append(p.agentID, p.runtimeID, p.sessionID, "in", payload)
 	}
 	if err := p.writeToAgent(payload); err != nil {
 		if f.Method != "" && f.ID != nil {
 			p.reqIDs.discard(f.ID)
+			p.summaryRequests.answered(responseIDKey(f.ID), "")
 		}
 		if f.Method == "session/prompt" {
 			p.forgetPrompt(f.Params.SessionID, f.Params.Meta.ClientID, responseIDKey(f.ID))

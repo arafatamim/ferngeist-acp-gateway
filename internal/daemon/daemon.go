@@ -372,6 +372,7 @@ func composeServer(deps api.Deps, store *storage.SQLiteStore) (*api.Server, *ses
 		MaxDisconnected:  cfg.SessionMaxDisconnected,
 		MaxPerDevice:     cfg.MaxSessionsPerDevice,
 		ProgressInterval: cfg.ProgressInterval,
+		TurnSummaries:    cfg.TurnSummaries,
 		PushSvc:          deps.Push,
 		BranchOf:         worktrees.BranchOf,
 		ResolveHarness: func(agentID, workingDir string, env []string) session.Harness {

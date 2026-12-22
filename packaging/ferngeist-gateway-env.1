@@ -224,6 +224,14 @@ Maximum concurrent sessions a single device may hold. Default: 5.
 .B FERNGEIST_GATEWAY_PROGRESS_INTERVAL_SECONDS
 Minimum time between live progress pushes while an agent is mid\-turn.
 Default: 15.
+.TP
+.B FERNGEIST_GATEWAY_TURN_SUMMARIES
+Ask agents to end each turn with a one\-sentence summary and use it as the
+turn\-complete push text. Set to
+.I 0
+or
+.I false
+to disable. Default: enabled.
 .SH DIAGNOSTICS
 .TP
 .B FERNGEIST_GATEWAY_ALLOW_REMOTE_DIAGNOSTICS_EXPORT
