@@ -193,6 +193,8 @@ func TestFileRevalidatesWithWeakETag(t *testing.T) {
 		t.Fatalf("If-Range with weak etag = %d", w.Code)
 	}
 	// Same size and restored mtime: the change time still moves the tag.
+	// Change times are stamped from a coarse clock (~15.6ms on Windows), so let it tick.
+	time.Sleep(50 * time.Millisecond)
 	if next := write("new bytes"); next == etag {
 		t.Fatal("rewrite kept the etag")
 	}
