@@ -1,3 +1,32 @@
+## [2.4.0] - 2026-12-23
+
+### 🚀 Features
+
+- *(push)* Put the agent's own turn summary in the turn-complete push
+- *(push)* Name the agent's current plan step in progress pushes
+
+### 🐛 Bug Fixes
+
+- *(session)* Drop a cancel that matches no pending request
+- *(api)* Never evict a live proof nonce
+- *(session)* Keep a missed turn's result across reconnects
+- *(session)* Answer foreground probes without waiting for the agent
+
+### 📚 Documentation
+
+- *(agents)* Split general mechanisms from new features
+
+### 🧪 Testing
+
+- Run timing-bound tests under testing/synctest
+- *(workspace)* Fuzz ResolveWithinRoot against escaping symlinks
+- *(session)* Model agent requests, resume and cancel in the prompt fuzz
+- *(pairing)* Fuzz the credential lifecycle against a model
+- *(api)* Let the change time tick before checking a rewritten file's etag
+
+### ⚙️ Miscellaneous Tasks
+
+- Fuzz each target nightly
 ## [2.3.1] - 2026-12-18
 
 ### 🐛 Bug Fixes
