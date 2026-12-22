@@ -95,7 +95,8 @@ type Config struct {
 	// ProgressInterval is the minimum seconds between live progress push
 	// notifications while the agent is mid-turn. 0 means use the default.
 	ProgressInterval time.Duration
-	// TurnSummaries asks agents for a summary of each turn and pushes it.
+	// TurnSummaries asks agents for a summary of each turn and pushes it, and
+	// pushes their current plan step as progress.
 	TurnSummaries bool
 	// PushSvc is the push notification service for turn-complete notifications.
 	// nil-able — when nil, push notifications are disabled.

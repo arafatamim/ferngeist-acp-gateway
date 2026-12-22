@@ -155,14 +155,18 @@ device's registered platform.
 - **Live progress** — the pump parses each agent stdout line for ACP
   `session/update` frames with a `tool_call` or `tool_call_update` discriminator
   and, while a prompt for that chat is running, emits a `progress` push so a
-  phone user sees the agent working mid-turn. (`session/load` replays finished
-  tool calls in the same shape, so updates outside a prompt never push.)
-  The summary resolves from the frame's `title`, then the first `content` text
-  block, then a verb derived from `kind` (e.g. "Running a command"). Non-terminal
-  updates (`in_progress`) are deduplicated by `(toolCallId, summary)` and
-  throttled to one push per `FERNGEIST_GATEWAY_PROGRESS_INTERVAL_SECONDS`
-  (default 15s); terminal updates (`completed`/`failed`) always push immediately
-  so the user sees the tool boundary. Throttling is per chat.
+  phone user sees the agent working mid-turn. (`session/load` replays past tool
+  calls and plans in the same shape, so updates outside a prompt or during a
+  load are ignored.) Only a call that starts running (`in_progress`) pushes; a
+  finished one never does. The text is a verb derived from the call's `kind`
+  (e.g. "Running a command"), after the `in_progress` entry of the agent's
+  latest `plan` update in this turn when there is one; the push then also
+  carries the position in the plan. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` leaves
+  only the verbs. Pushes are throttled per chat to one per
+  `FERNGEIST_GATEWAY_PROGRESS_INTERVAL_SECONDS` (default 15s); the latest one
+  held back goes out when the interval ends, with the plan step current at that
+  moment. A repeat of the previous push is dropped until 130 seconds have
+  passed, because the app removes a progress card after 2 minutes.
 - `GET /v1/devices/push-config` hands clients the VAPID public key, and
   `POST /v1/devices/push-token` stores a device's subscription as its token
   (platform `webpush`) in SQLite. The interface only sends; registration is via

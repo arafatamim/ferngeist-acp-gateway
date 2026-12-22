@@ -50,6 +50,16 @@ type Notification struct {
 	SessionID string // target session/chat
 	Cwd       string // working directory for the chat route, optional
 	Branch    string // branch of the managed worktree the chat runs in, optional
+	PlanPosition
+}
+
+// PlanPosition is how far the agent's plan has got, for a progress push. Zero
+// when it has no step in progress. The numbers go out as JSON strings because
+// released apps read the payload as a map of strings.
+type PlanPosition struct {
+	PlanStep      int `json:"planStep,omitempty,string"` // 1-based
+	PlanTotal     int `json:"planTotal,omitempty,string"`
+	PlanCompleted int `json:"planCompleted,omitempty,string"`
 }
 
 // PushService is the gateway-facing entry point. Implementations resolve the

@@ -131,6 +131,25 @@ func TestWebPushPayloadCarriesBranch(t *testing.T) {
 	}
 }
 
+// Released apps decode the payload as a map of strings: one number in it and
+// they drop the whole push.
+func TestWebPushPayloadIsAllStrings(t *testing.T) {
+	raw, err := json.Marshal(Payload{Title: "t", PlanPosition: PlanPosition{PlanStep: 2, PlanTotal: 5, PlanCompleted: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("payload %s: %v", raw, err)
+	}
+	if got["planStep"] != "2" || got["planTotal"] != "5" || got["planCompleted"] != "1" {
+		t.Fatalf("payload = %s", raw)
+	}
+	if raw, _ := json.Marshal(Payload{Title: "t"}); string(raw) != `{"title":"t"}` {
+		t.Fatalf("payload without a plan = %s", raw)
+	}
+}
+
 func TestWebPushProgressIsQuietShortLivedAndCollapsed(t *testing.T) {
 	f := newFakeSubscriber(t)
 	p, _ := newTestWebPushProvider(t, f)

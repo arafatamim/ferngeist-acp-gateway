@@ -116,7 +116,8 @@ type Config struct {
 	// Defaults on.
 	KeepAwake bool
 	// TurnSummaries asks agents for a one-sentence summary of each turn and uses
-	// it as the turn-complete push text. Defaults on.
+	// it as the turn-complete push text, and the agent's current plan step as the
+	// progress push text. Defaults on.
 	TurnSummaries bool
 	// TailscaleMode controls automatic remote access provisioning:
 	// "off" disables it, "auto" uses the tailscale CLI when available and

@@ -137,7 +137,7 @@ func (rs *RuntimeSession) startPump(proc *runtime.Process, rec storage.SessionRe
 		// and a push is a token lookup plus a network round-trip to the provider.
 		// Blocking here would stall agent stdout draining — and any attached
 		// client's live stream — until the push completes or times out.
-		rs.sendPushNotification(s.DeviceID, e.AcpSessionID, s.pump.AcpCwdFor(e.AcpSessionID), e.Title, e.Body, e.Category)
+		rs.sendPushNotification(s.DeviceID, s.pump.AcpCwdFor(e.AcpSessionID), e)
 	}
 
 	pump := &StdioPump{
@@ -229,7 +229,7 @@ func (rs *RuntimeSession) watchProcess(sess *Session, proc *runtime.Process) {
 // sendPushNotification dispatches a push notification asynchronously with a 10s
 // timeout so a slow or failing provider never blocks the caller. No-op when push
 // notifications are not configured (PushSvc is nil).
-func (rs *RuntimeSession) sendPushNotification(deviceID, acpSessionID, cwd, title, body, category string) {
+func (rs *RuntimeSession) sendPushNotification(deviceID, cwd string, e PushEvent) {
 	if rs.cfg.PushSvc == nil {
 		return
 	}
@@ -237,17 +237,18 @@ func (rs *RuntimeSession) sendPushNotification(deviceID, acpSessionID, cwd, titl
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err := rs.cfg.PushSvc.Notify(ctx, deviceID, push.Notification{
-			Title:     title,
-			Body:      body,
-			Category:  category,
+			Title:     e.Title,
+			Body:      e.Body,
+			Category:  e.Category,
 			ServerID:  rs.cfg.GatewayID,
-			SessionID: acpSessionID,
+			SessionID: e.AcpSessionID,
 			// The client resumes the chat with this cwd; without it the load fails.
-			Cwd:    cwd,
-			Branch: rs.worktreeBranch(ctx, cwd),
+			Cwd:          cwd,
+			Branch:       rs.worktreeBranch(ctx, cwd),
+			PlanPosition: e.Plan,
 		})
 		if err != nil {
-			rs.logger.Warn("push notification failed", "device_id", deviceID, "category", category, "error", err)
+			rs.logger.Warn("push notification failed", "device_id", deviceID, "category", e.Category, "error", err)
 		}
 	}()
 }
@@ -311,7 +312,7 @@ func (rs *RuntimeSession) handleProcessExit(sess *Session, intentional bool) {
 	// attachment; the client decides whether to surface it based on its own
 	// foreground/background state. Dispatched asynchronously in sendPushNotification.
 	if crashed && !intentional && deviceIDForPush != "" {
-		rs.sendPushNotification(deviceIDForPush, acpSessionIDForPush, cwdForPush, "Agent Crashed", agentForPush+" has stopped unexpectedly.", push.CategoryAgentCrash)
+		rs.sendPushNotification(deviceIDForPush, cwdForPush, PushEvent{AcpSessionID: acpSessionIDForPush, Category: push.CategoryAgentCrash, Title: "Agent Crashed", Body: agentForPush + " has stopped unexpectedly."})
 	}
 }
 

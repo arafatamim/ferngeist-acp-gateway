@@ -170,9 +170,9 @@ type StdioPump struct {
 	// Which ACP sessions were asked for turn summaries, and the message text
 	// held back while it may be one. See turn_summary.go. chatTexts belongs to
 	// the drain loop.
-	// turnSummaries off stops the requests and the use of summaries in pushes,
-	// never the filtering: a chat asked earlier still has the request in its
-	// history, so its agent keeps writing summaries.
+	// turnSummaries off stops the requests and the use of summaries and plan
+	// steps in pushes, never the filtering: a chat asked earlier still has the
+	// request in its history, so its agent keeps writing summaries.
 	turnSummaries   bool
 	summaryRequests summaryRequests
 	chatTexts       map[string]*chatText

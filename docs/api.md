@@ -1548,12 +1548,13 @@ service reports gone (`404`/`410`) is deleted.
 | key         | meaning                                                              |
 |-------------|---------------------------------------------------------------------|
 | `title`     | notification title                                                  |
-| `body`      | notification body; for `turn_complete`, the agent's own summary of the turn when it wrote one (see below) |
+| `body`      | notification body; for `turn_complete`, the agent's own summary of the turn when it wrote one, and for `progress`, its current plan step when it has one (see below) |
 | `category`  | event kind — `turn_complete`, `permission_request`, `agent_error`, `agent_crash`, `progress`, `gateway_url`, or `gateway_update` |
 | `serverId`  | the gateway's `gatewayId` (from pairing); deep-links with `sessionId` |
 | `sessionId` | target ACP session (chat)                                           |
 | `cwd`       | working directory for the chat route, when known                    |
 | `branch`    | branch of the managed worktree the chat runs in; absent for chats outside one |
+| `planStep`, `planTotal`, `planCompleted` | on `progress`, the position in the agent's plan, as decimal strings (see below) |
 
 The message is data only: the **client** posts the notification, chooses its
 channel from `category`, suppresses one for the chat already on screen, and
@@ -1573,8 +1574,8 @@ turn ends with `end_turn` and the agent wrote one, `body` is that text: plain
 text on one line, at most 120 characters. Otherwise, and for every other stop
 reason, `body` says that the agent finished and, after 10 seconds, how long it
 took. The text can quote the conversation, so treat it as private on a lock
-screen. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns the request and the pushed
-summaries off.
+screen. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns the request, the pushed
+summaries and the plan steps below off.
 
 The gateway removes the request and the summary blocks from the message chunks
 and chat titles it sends, live and replayed, so a chunk can arrive split in two
@@ -1582,13 +1583,25 @@ or not at all. A block with more message text after it was quoted by the agent
 and is kept. Compaction summaries are passed on as the agent wrote them. Clients
 that open the same chat without the gateway do see the request and the blocks.
 
+**Progress text.** A `progress` push is sent when a tool call starts running.
+Its `body` is a generic verb for the kind of tool call, e.g. "Running a
+command". When the agent's latest ACP `plan` update in the running turn has an
+`in_progress` entry, the first one goes in front: "Fix the login loop: Running a
+command", with the entry on one line and at most 120 characters. Such a push
+also carries `planStep` (that entry's number, from 1), `planTotal` (all entries)
+and `planCompleted` (entries `completed`, absent when none are). A plan update
+does not push by itself. Like a summary, a plan step can reveal what the
+conversation is about.
+
 Delivery hints, as Web Push headers: every category is sent with
 `Urgency: high` and a 24 h TTL, except `progress`, which is sent with
 `Urgency: normal`, a 5 min TTL and a per-chat `Topic`, so a newer progress update
 replaces an undelivered older one, and `gateway_update` (a newer gateway release
 is out), which is sent with `Urgency: normal`. `progress` pushes are throttled to one per
 `FERNGEIST_GATEWAY_PROGRESS_INTERVAL_SECONDS` (default 15s) per chat while a
-prompt runs, and always fire on each tool call that completes or fails.
+prompt runs; the latest one held back is sent when the interval ends. A push that
+would repeat the previous one is dropped for 130 seconds, then sent again on the
+next tool call. A tool call that completes or fails does not push.
 
 > A force-stopped app (Settings → Force Stop, or some OEM task-killers) cannot
 > receive any push until the user reopens it — an Android platform rule. Normal

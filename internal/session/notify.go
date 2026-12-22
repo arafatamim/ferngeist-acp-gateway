@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -21,6 +22,8 @@ type PushEvent struct {
 	Category     string
 	Title        string
 	Body         string
+	// Plan is set on progress events while the agent has a plan step in progress.
+	Plan push.PlanPosition
 }
 
 // progressEvent is a tool call's status change from an agent's session/update
@@ -47,6 +50,46 @@ func progressEventFromProbe(probe frameProbe) *progressEvent {
 		return nil
 	}
 	return &progressEvent{toolCallID: u.ToolCallID, kind: u.Kind, status: u.Status}
+}
+
+// isPlanUpdate reports whether the frame is a session/update replacing the
+// agent's plan.
+func isPlanUpdate(probe frameProbe) bool {
+	return probe.Method == "session/update" && probe.Params != nil &&
+		probe.Params.Update != nil && probe.Params.Update.Discriminator == "plan"
+}
+
+// planStep is the first in_progress entry of a plan update as push text, and
+// where it is in the plan. Both are zero without one.
+func planStep(raw []byte) (string, push.PlanPosition) {
+	var msg struct {
+		Params struct {
+			Update struct {
+				Entries []struct {
+					Content string `json:"content"`
+					Status  string `json:"status"`
+				} `json:"entries"`
+			} `json:"update"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(raw, &msg) != nil {
+		return "", push.PlanPosition{}
+	}
+	entries := msg.Params.Update.Entries
+	step := ""
+	pos := push.PlanPosition{PlanTotal: len(entries)}
+	for i, e := range entries {
+		switch {
+		case e.Status == "completed":
+			pos.PlanCompleted++
+		case e.Status == "in_progress" && pos.PlanStep == 0:
+			step, pos.PlanStep = push.SummaryBody(e.Content), i+1
+		}
+	}
+	if step == "" {
+		return "", push.PlanPosition{}
+	}
+	return step, pos
 }
 
 // verbForKind maps a ToolKind to the generic verb of one running call, worded
@@ -107,12 +150,19 @@ func (p *StdioPump) notifyFrame(f *frame) {
 			p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryError, Title: "Agent Error", Body: p.AgentName("Your agent") + " encountered an unexpected error."})
 		}
 	default:
-		// Only while a prompt runs: session/load replays finished tool calls as
-		// the same updates, which would buzz the phone once per past tool call.
-		if ev := progressEventFromProbe(probe); ev != nil && p.reqIDs.promptRunning(acpID) {
-			ev.acpSessionID = acpID
-			p.maybeNotifyProgress(ev)
+		ev, plan := progressEventFromProbe(probe), p.turnSummaries && isPlanUpdate(probe)
+		// Only while a prompt runs: session/load replays past tool calls and
+		// plans as the same updates, which would buzz the phone once per call.
+		if (ev == nil && !plan) || !p.reqIDs.promptRunning(acpID) || p.reqIDs.loading(acpID) {
+			return
 		}
+		if plan {
+			step, pos := planStep(f.raw)
+			p.setPlanStep(acpID, step, pos)
+			return
+		}
+		ev.acpSessionID = acpID
+		p.maybeNotifyProgress(ev)
 	}
 }
 
@@ -159,9 +209,11 @@ func (p *StdioPump) notifySwallowedFailure(probe frameProbe, origin pendingReque
 	if p.onPushNotification == nil {
 		return
 	}
+	acpID := p.pushAcpSessionID(probe, origin)
+	p.endProgress(acpID)
 	p.onPushNotification(PushEvent{
 		SessionID:    p.sessionID,
-		AcpSessionID: p.pushAcpSessionID(probe, origin),
+		AcpSessionID: acpID,
 		Category:     push.CategoryError,
 		Title:        "Agent Error",
 		Body:         p.AgentName("The agent") + " finished without producing anything. This usually means the model call failed (rate limit or invalid setting). Check the gateway logs for details.",
@@ -182,13 +234,44 @@ func (p *StdioPump) pushAcpSessionID(probe frameProbe, origin pendingRequest) st
 	return p.AcpSessionID()
 }
 
+// progressResendAfter is when unchanged progress is pushed again. The app drops a
+// progress card 2 minutes after its last push and ignores a repeat before that,
+// so this is a little longer.
+const progressResendAfter = 130 * time.Second
+
 type progressState struct {
-	at      time.Time
-	summary string
-	// A throttled summary, sent when the window ends so the notification never
+	at   time.Time
+	sent PushEvent
+	// step and plan are the agent's current plan step, zero without one. They are
+	// read when a push is sent, so a throttled push never names a finished step.
+	step string
+	plan push.PlanPosition
+	// A throttled verb, sent when the window ends so the notification never
 	// keeps naming a call the agent has moved past.
 	pending string
 	timer   *time.Timer
+}
+
+// progressLocked returns acpID's state, creating it. Caller holds progressMu.
+func (p *StdioPump) progressLocked(acpID string) *progressState {
+	st := p.progress[acpID]
+	if st == nil {
+		if p.progress == nil {
+			p.progress = make(map[string]*progressState)
+		}
+		st = &progressState{}
+		p.progress[acpID] = st
+	}
+	return st
+}
+
+// setPlanStep remembers the plan step the next progress pushes name. It does not
+// push: the next tool call does.
+func (p *StdioPump) setPlanStep(acpID, step string, plan push.PlanPosition) {
+	p.progressMu.Lock()
+	defer p.progressMu.Unlock()
+	st := p.progressLocked(acpID)
+	st.step, st.plan = step, plan
 }
 
 // workingTitle is the progress push title, e.g. "Claude Code working".
@@ -196,11 +279,12 @@ func (p *StdioPump) workingTitle() string {
 	return p.AgentName("Agent") + " working"
 }
 
-// maybeNotifyProgress pushes the generic verb of a tool call that starts running,
-// e.g. "Reading a file", the way the app's tool group summary names running calls.
+// maybeNotifyProgress pushes when a tool call starts running: the call's generic
+// verb, e.g. "Reading a file", the way the app's tool group summary names running
+// calls, after the agent's current plan step when it has one.
 // A finished call never pushes: its verb would claim work that is already done.
-// Throttled by ProgressInterval (the latest throttled summary goes out when the
-// window ends) and deduplicated against the previous summary.
+// Throttled by ProgressInterval (the latest throttled verb goes out when the
+// window ends) and deduplicated against the previous push.
 func (p *StdioPump) maybeNotifyProgress(ev *progressEvent) {
 	p.progressMu.Lock()
 	defer p.progressMu.Unlock()
@@ -217,21 +301,14 @@ func (p *StdioPump) maybeNotifyProgress(ev *progressEvent) {
 		return
 	}
 
-	if p.progress == nil {
-		p.progress = make(map[string]*progressState)
-	}
-	st := p.progress[ev.acpSessionID]
-	if st == nil {
-		st = &progressState{}
-		p.progress[ev.acpSessionID] = st
-	}
-	summary := verbForKind(kind)
+	st := p.progressLocked(ev.acpSessionID)
+	verb := verbForKind(kind)
 	wait := p.ProgressInterval - time.Since(st.at)
 	if p.ProgressInterval <= 0 || wait <= 0 {
-		p.sendProgressLocked(ev.acpSessionID, st, summary)
+		p.sendProgressLocked(ev.acpSessionID, st, verb)
 		return
 	}
-	st.pending = summary
+	st.pending = verb
 	if st.timer == nil {
 		acpID := ev.acpSessionID
 		st.timer = time.AfterFunc(wait, func() {
@@ -246,24 +323,31 @@ func (p *StdioPump) maybeNotifyProgress(ev *progressEvent) {
 	}
 }
 
-// sendProgressLocked pushes summary unless it repeats the last push. Caller holds progressMu.
-func (p *StdioPump) sendProgressLocked(acpID string, st *progressState, summary string) {
+// sendProgressLocked pushes verb, after the plan step when there is one, unless
+// it repeats a recent push. Caller holds progressMu.
+func (p *StdioPump) sendProgressLocked(acpID string, st *progressState, verb string) {
 	st.pending = ""
-	if summary == st.summary {
-		return
+	body := verb
+	if st.step != "" {
+		body = st.step + ": " + verb
 	}
-	st.at, st.summary = time.Now(), summary
-	p.onPushNotification(PushEvent{
+	ev := PushEvent{
 		SessionID:    p.sessionID,
 		AcpSessionID: acpID,
 		Category:     push.CategoryProgress,
 		Title:        p.workingTitle(),
-		Body:         summary,
-	})
+		Body:         body,
+		Plan:         st.plan,
+	}
+	if ev == st.sent && time.Since(st.at) < progressResendAfter {
+		return
+	}
+	st.at, st.sent = time.Now(), ev
+	p.onPushNotification(ev)
 }
 
-// endProgress drops a session's throttled progress at turn end: a push landing
-// after "Turn Complete" would claim the agent is still working.
+// endProgress drops a session's plan step and throttled progress at turn end: a
+// push landing after "Turn Complete" would claim the agent is still working.
 func (p *StdioPump) endProgress(acpID string) {
 	p.progressMu.Lock()
 	defer p.progressMu.Unlock()

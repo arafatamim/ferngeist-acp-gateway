@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/push"
@@ -293,6 +294,152 @@ func TestProgressPushOnlyDuringPromptAndPerSession(t *testing.T) {
 	if len(*events) != 2 || (*events)[0].AcpSessionID != "a" || (*events)[1].AcpSessionID != "b" {
 		t.Fatalf("progress pushes = %+v", *events)
 	}
+}
+
+func sendPlan(p *StdioPump, session, entries string) {
+	p.handleStdoutLine(fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%q,"update":{"sessionUpdate":"plan","entries":[%s]}}}`, session, entries))
+}
+
+func startTool(p *StdioPump, session, kind string) {
+	p.handleStdoutLine(fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%q,"update":{"sessionUpdate":"tool_call","toolCallId":"c","kind":%q,"status":"in_progress"}}}`, session, kind))
+}
+
+func planEntry(content, status string) string {
+	return fmt.Sprintf(`{"content":%q,"priority":"high","status":%q}`, content, status)
+}
+
+func lastPush(t *testing.T, events *[]PushEvent, count int, session, body string) {
+	t.Helper()
+	if len(*events) != count {
+		t.Fatalf("pushes = %+v, want %d", *events, count)
+	}
+	if e := (*events)[count-1]; e.AcpSessionID != session || e.Body != body {
+		t.Fatalf("push = %+v, want %q for %s", e, body, session)
+	}
+}
+
+func TestProgressPushNamesThePlanStep(t *testing.T) {
+	pump := newPump()
+	pump.turnSummaries = true
+	events := pushCollector(pump)
+	promptA := sendPrompt(t, pump, 1, "a")
+	sendPrompt(t, pump, 2, "b")
+
+	sendPlan(pump, "a", planEntry("Read the code", "completed")+","+planEntry(" Fix the\n login loop ", "in_progress")+","+planEntry("Second", "in_progress"))
+	if len(*events) != 0 {
+		t.Fatalf("a plan update pushed on its own: %+v", *events)
+	}
+	startTool(pump, "a", "execute")
+	lastPush(t, events, 1, "a", "Fix the login loop: Running a command")
+	if got, want := (*events)[0].Plan, (push.PlanPosition{PlanStep: 2, PlanTotal: 3, PlanCompleted: 1}); got != want {
+		t.Fatalf("plan position = %+v, want %+v", got, want)
+	}
+	startTool(pump, "b", "execute") // a's step is not b's
+	lastPush(t, events, 2, "b", "Running a command")
+
+	sendPlan(pump, "a", planEntry(strings.Repeat("x", 200), "in_progress"))
+	startTool(pump, "a", "execute")
+	lastPush(t, events, 3, "a", strings.Repeat("x", 119)+"…: Running a command")
+
+	sendPlan(pump, "a", planEntry("Fix the login loop", "completed"))
+	startTool(pump, "a", "read")
+	lastPush(t, events, 4, "a", "Reading a file")
+	if got := (*events)[3].Plan; got != (push.PlanPosition{}) {
+		t.Fatalf("plan position without a step = %+v", got)
+	}
+
+	// A step ends with its turn.
+	sendPlan(pump, "a", planEntry("Old step", "in_progress"))
+	pump.handleStdoutLine(agentReply(promptA, `"result":{"stopReason":"end_turn","usage":{"totalTokens":3}}`))
+	sendPrompt(t, pump, 3, "a")
+	startTool(pump, "a", "edit")
+	lastPush(t, events, 6, "a", "Editing a file")
+}
+
+// An empty "success" is rewritten into an error, which ends the turn too.
+func TestPlanStepEndsWithASwallowedFailure(t *testing.T) {
+	pump := newPump()
+	pump.turnSummaries = true
+	events := pushCollector(pump)
+	req := parseClientFrame([]byte(`{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"a","prompt":[]}}`))
+	pump.acp.observeInbound(req)
+	id := agentIDOf(t, pump.reqIDs.outbound(1, req))
+	sendPlan(pump, "a", planEntry("Old step", "in_progress"))
+	pump.handleStdoutLine(agentReply(id, `"result":{"stopReason":"end_turn"}`))
+	if len(*events) != 1 || (*events)[0].Category != push.CategoryError {
+		t.Fatalf("swallowed failure pushes = %+v", *events)
+	}
+	sendPrompt(t, pump, 2, "a")
+	startTool(pump, "a", "read")
+	lastPush(t, events, 2, "a", "Reading a file")
+}
+
+func TestHistoryLoadNeitherPushesNorSetsAPlanStep(t *testing.T) {
+	for _, midTurn := range []bool{false, true} {
+		pump := newPump()
+		pump.turnSummaries = true
+		events := pushCollector(pump)
+		if midTurn {
+			sendPrompt(t, pump, 1, "a")
+		}
+		load := pump.reqIDs.outbound(1, parseClientFrame([]byte(`{"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"a"}}`)))
+		sendPlan(pump, "a", planEntry("Old step", "in_progress"))
+		startTool(pump, "a", "edit")
+		pump.handleStdoutLine(agentReply(agentIDOf(t, load), `"result":null`))
+		if len(*events) != 0 {
+			t.Fatalf("load pushed (mid-turn %v): %+v", midTurn, *events)
+		}
+		if !midTurn {
+			sendPrompt(t, pump, 3, "a")
+		}
+		startTool(pump, "a", "read")
+		lastPush(t, events, 1, "a", "Reading a file")
+	}
+}
+
+func TestPlanStepUnusedWhenTurnSummariesAreOff(t *testing.T) {
+	pump := newPump()
+	events := pushCollector(pump)
+	sendPrompt(t, pump, 1, "a")
+	sendPlan(pump, "a", planEntry("Fix the login loop", "in_progress"))
+	startTool(pump, "a", "execute")
+	lastPush(t, events, 1, "a", "Running a command")
+}
+
+// A throttled push names the step current when it goes out, not when it was held.
+func TestThrottledProgressNamesTheCurrentPlanStep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pump := newPump()
+		pump.turnSummaries = true
+		pump.ProgressInterval = time.Minute
+		events := pushCollector(pump)
+		sendPrompt(t, pump, 1, "a")
+		startTool(pump, "a", "read")
+		sendPlan(pump, "a", planEntry("First", "in_progress"))
+		startTool(pump, "a", "edit")
+		sendPlan(pump, "a", planEntry("First", "completed")+","+planEntry("Second", "in_progress"))
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		lastPush(t, events, 2, "a", "Second: Editing a file")
+	})
+}
+
+// The app drops a progress card after 2 minutes, so a long step is pushed again.
+func TestUnchangedProgressIsPushedAgainAfterAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pump := newPump()
+		pump.turnSummaries = true
+		events := pushCollector(pump)
+		sendPrompt(t, pump, 1, "a")
+		sendPlan(pump, "a", planEntry("Fix it", "in_progress"))
+		startTool(pump, "a", "edit")
+		time.Sleep(progressResendAfter - time.Second)
+		startTool(pump, "a", "edit")
+		lastPush(t, events, 1, "a", "Fix it: Editing a file")
+		time.Sleep(time.Second)
+		startTool(pump, "a", "edit")
+		lastPush(t, events, 2, "a", "Fix it: Editing a file")
+	})
 }
 
 // An empty "success" rewritten into an error pushes exactly one titled error,

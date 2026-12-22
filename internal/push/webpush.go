@@ -69,6 +69,7 @@ type Payload struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 	Branch    string `json:"branch,omitempty"`
+	PlanPosition
 }
 
 func (p *WebPushProvider) Send(ctx context.Context, token string, n Notification) error {

@@ -43,6 +43,18 @@ against the code.
 
 ## Unreleased
 
+- [semantic] The `progress` push `body` starts with the agent's current plan step
+  when it has one: "Fix the login loop: Running a command". The step is the first
+  `in_progress` entry of the latest ACP `plan` update in the turn, on one line, at
+  most 120 characters. Otherwise the body is still the generic verb alone. An
+  unchanged progress push is now repeated on the next tool call after 130 seconds.
+  Clients need no change. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns the plan step
+  off along with turn summaries. (2026-12-23)
+
+- [additive] A `progress` push with a plan step carries `planStep` (from 1),
+  `planTotal` and `planCompleted` (absent when 0) as decimal strings, so a client
+  can draw the plan's progress without a connection. (2026-12-23)
+
 - [semantic] The `turn_complete` push `body` is the agent's own one-sentence
   summary of the turn when it wrote one and the turn ended with `end_turn`;
   otherwise it is unchanged. To get it, the gateway adds a request to
