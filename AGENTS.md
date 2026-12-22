@@ -29,6 +29,7 @@ Self-hosted Go daemon that runs ACP (Agent Client Protocol) agents and serves th
 
 - **A new feature gets a design pass before code.** Map the seam it lands in: which `.go-arch-lint.yml` layers it crosses, which package owns that data, what already exists nearby. Scope bounds the *change*; the investigation covers the whole picture the change lands in.
 - **Name architectural smells in the plan** before writing a line: an import pointing outward, a second source of truth, a new responsibility grown into `internal/api` or `internal/session`, a seam with one caller.
+- **Split the mechanism from the feature.** When part of a new feature is general (delivery, tracking, filtering), give that part its own file and neutral names, and let the feature pass in what is specific to it. Settle neutral names for anything that persists or goes on the wire before release; they are expensive to change after. Stop there: no registry, config, or plugin layer until a second real user exists.
 - **Push back on the maintainer's decisions** when you are confident one is a bad architectural choice. Say it plainly, cite the evidence (the code, the constraint, the failure mode), and recommend the better path. A sound codebase beats agreement. The maintainer makes the call, with the full picture in hand.
 
 ### Clean cutovers
