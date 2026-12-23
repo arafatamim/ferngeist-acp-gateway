@@ -1,0 +1,31 @@
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Wed, 23 Dec 2026 17:49:50 +0000
+Label: Ferngeist
+Origin: Ferngeist
+Suite: stable
+MD5Sum:
+ fc53c5a5e1bd34bc71b39906aeb23c5a              148 Release
+ f3ce28cba13bfaacbbe5051b0743e461             4104 main/binary-amd64/Packages
+ 85b944650d0cdca5681d5cae333cdc25             1436 main/binary-amd64/Packages.gz
+ f3ce28cba13bfaacbbe5051b0743e461             4104 main/binary-arm64/Packages
+ 85b944650d0cdca5681d5cae333cdc25             1436 main/binary-arm64/Packages.gz
+SHA1:
+ ca8f8f8fbf8dbf36f7538f54485e3296b4253aad              148 Release
+ 55b49abe4259ce0cc73f867c0acbe5d63439f237             4104 main/binary-amd64/Packages
+ f1a8715244d977b2b0f620fadf191b1052067160             1436 main/binary-amd64/Packages.gz
+ 55b49abe4259ce0cc73f867c0acbe5d63439f237             4104 main/binary-arm64/Packages
+ f1a8715244d977b2b0f620fadf191b1052067160             1436 main/binary-arm64/Packages.gz
+SHA256:
+ b167cc30d348ff0a2d552c205e6fbbb5a9b4632dc24ea1ed44eb5483d1739ed6              148 Release
+ 55268b39b75e43d9205ab1bdd5e45b337b580b49a88833b77102ec9bc48a62af             4104 main/binary-amd64/Packages
+ 8ee805516b29c1810e06b0069b3d6124105b1c146856f5e4ce00c1caaa68a4b8             1436 main/binary-amd64/Packages.gz
+ 55268b39b75e43d9205ab1bdd5e45b337b580b49a88833b77102ec9bc48a62af             4104 main/binary-arm64/Packages
+ 8ee805516b29c1810e06b0069b3d6124105b1c146856f5e4ce00c1caaa68a4b8             1436 main/binary-arm64/Packages.gz
+SHA512:
+ 7cdcfd637eee3de991ae50496195eedc3f62f4cb3d06cb4e0620d0d0eea784b0f671f1b5659236a15004d9d143c5473760a03322dbe14740aaa92ab814fb6e08              148 Release
+ 58840082097c98fcb0e3ee396c7608e24702b1c4b9bed3287b1c44496de6bafde6bcd0a30126ab681e207eba00a5a7f4ba7acfb134495925e5f9dba8a1c8381c             4104 main/binary-amd64/Packages
+ a40a5cf2f4eedc790f1076d8e15c873cea776ed43d9bb75086e114c261f76f1c5903478e9625951e92bb65535ab8a6cdffa0801e1f4f2e07a70b595eb0b496ea             1436 main/binary-amd64/Packages.gz
+ 58840082097c98fcb0e3ee396c7608e24702b1c4b9bed3287b1c44496de6bafde6bcd0a30126ab681e207eba00a5a7f4ba7acfb134495925e5f9dba8a1c8381c             4104 main/binary-arm64/Packages
+ a40a5cf2f4eedc790f1076d8e15c873cea776ed43d9bb75086e114c261f76f1c5903478e9625951e92bb65535ab8a6cdffa0801e1f4f2e07a70b595eb0b496ea             1436 main/binary-arm64/Packages.gz

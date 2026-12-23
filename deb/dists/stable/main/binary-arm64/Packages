@@ -1,0 +1,90 @@
+Package: ferngeist-gateway
+Architecture: amd64
+Version: 2.3.0
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 35285
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.3.0_amd64.deb
+Size: 13853880
+MD5sum: ba7aecc6f776506f226ca2daab41fda6
+SHA1: 84f631ab47493a123411b937c71650312ce5feaa
+SHA256: 066f18f3317010da427188ea3b05e48e3767d989a99c0e126c41c269eb38bc7b
+SHA512: e69c173abfcd6cef6c5506c00b4ba8af2079a3107770f0e0e076847dcdb2bf5c0be096c99d4c16dfb2826ca06bf2d8a8055b957dd8bf615e79e871d97b940134
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
+Package: ferngeist-gateway
+Architecture: arm64
+Version: 2.3.0
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 33001
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.3.0_arm64.deb
+Size: 12708834
+MD5sum: 4f07c01213d57b74e7aebae40e33b392
+SHA1: 0b53c8776d82a40ae23dbe6b1479e1690f99c852
+SHA256: 156bba741d4632a3ebe9046958101c3587afe5c8885df3a1ad598e64c36277e1
+SHA512: 6a57bb49499b8954e7c08079a6a96a19f5dbc1ae7fa1bdf940960fd28d9dc9e30a473e04c3b4af82100048bdaed7ee8e78341250c286e511ca4ce888d99b9638
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
+Package: ferngeist-gateway
+Architecture: amd64
+Version: 2.3.1
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 36909
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.3.1_amd64.deb
+Size: 14584876
+MD5sum: 8d0bb71cbe89b205677c89859c3bf9ef
+SHA1: f5d4292867ff2f0e21b748f2f704dba89caf6463
+SHA256: 8588f3be133be2e9c12a51b359ccc9c8ec9a7e6735291ac254e6fb440ceba782
+SHA512: 0103261c40feeb22021a9f70c44723a1479f641bc0e805646208384af2c75eb50d014d34ac16f55e769277b129e5870054c654fb176fccc410e31d732d94badc
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
+Package: ferngeist-gateway
+Architecture: arm64
+Version: 2.3.1
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 34477
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.3.1_arm64.deb
+Size: 13310756
+MD5sum: 7918e4b8b5625a5540e15108b1e2f2c4
+SHA1: 43258eff7fee28c2ebc1a35e9610a11fba36edac
+SHA256: 5a3038151566250e4c69260a68f415b61aa0193db5da266ff884983b770afe13
+SHA512: f5a5a2d33d5b46d00ac2be8f99ce3b78fd056d49041d914259475377ed2c78174dc2c5cd038c9c4a35f8fcc7cc048e378807a9affd3254de10e16e7da2cfbc50
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
+Package: ferngeist-gateway
+Architecture: amd64
+Version: 2.4.0
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 36957
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.4.0_amd64.deb
+Size: 14604022
+MD5sum: 23c68632207caa04d2f74a70d3d691e3
+SHA1: aa34fbc2c84399d50fb57f9a7a01c32840b23972
+SHA256: 83c0a022a0a16f54027b6a79ca0ee6fa8587d2446c04abba8e18bf23f3a67bd2
+SHA512: 32267c718bc36e657c4b35b7c916ab8ef6cb2486cc594785459934bc3c582df3edfa0a0019d551750222dbc89da1619fc552e211409a8638e633ad99530cd962
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
+Package: ferngeist-gateway
+Architecture: arm64
+Version: 2.4.0
+Priority: optional
+Maintainer: Ferngeist Maintainers <maintainers@ferngeist.local>
+Installed-Size: 34477
+Filename: pool/main/f/ferngeist-gateway/ferngeist-gateway_2.4.0_arm64.deb
+Size: 13330026
+MD5sum: 9617a03239d05358718a947c2ccee171
+SHA1: 8e5b271188c4d758d8180a309d4a29ed1894f18c
+SHA256: e2cf5a93970d0f5762188635862794e8bf5400d92395e79fd9c27958e760c8d9
+SHA512: 662adb1410f555eceae970d433aae95a2cb735fb19a8191d7ca225e430f7b46bedd0d5f9e7dc766c23230607a955a10f7f764cdf264c4c5db508b1e0dcd06f92
+Homepage: https://github.com/arafatamim/ferngeist-acp-gateway
+Description: Self-hosted backend service for ACP-compatible agents
+
