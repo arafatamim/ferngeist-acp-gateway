@@ -95,7 +95,7 @@ func promptDeliveredFrame(id json.RawMessage, clientID string) string {
 // prompt only if no agent updates followed it.
 func (p *StdioPump) forgetPrompt(sessionID, clientID, requestID string) {
 	p.prompts.release(sessionID, clientID)
-	p.summaryRequests.release(sessionID, requestID)
+	p.instructed.release(sessionID, requestID)
 	if p.loadRecovery != nil {
 		p.loadRecovery.forgetPrompt(sessionID, requestID)
 	}

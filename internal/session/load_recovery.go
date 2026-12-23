@@ -209,6 +209,9 @@ func (r *LoadRecovery) bufferPrompt(sessionID string, blocks []json.RawMessage, 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, block := range blocks {
+		if isInstructionsBlock(block) {
+			continue // the client's own, for the agent only
+		}
 		seq := r.seq[sessionID] + 1
 		meta := map[string]any{seqMetaKey: seq}
 		if clientID != "" {

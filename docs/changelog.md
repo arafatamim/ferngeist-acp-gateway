@@ -43,6 +43,11 @@ against the code.
 
 ## Unreleased
 
+- [semantic] `<ferngeist-instructions>…</ferngeist-instructions>` marks text for
+  the agent only. The gateway removes every such block, a client's own included,
+  from message chunks, replayed prompts and chat titles. A client that marks its
+  instructions this way does not get them back. (2026-12-23)
+
 - [semantic] The `progress` push `body` starts with the agent's current plan step
   when it has one: "Fix the login loop: Running a command". The step is the first
   `in_progress` entry of the latest ACP `plan` update in the turn, on one line, at

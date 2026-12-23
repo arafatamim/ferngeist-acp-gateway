@@ -219,13 +219,13 @@ func (l *Lister) listAgent(ctx context.Context, id string) AgentLine {
 	return line
 }
 
-// chatTitle drops the gateway's summary request from a title the agent made
-// from its first prompt.
+// chatTitle drops instructions from a title the agent made from its first
+// prompt.
 func chatTitle(title *string) *string {
 	if title == nil {
 		return nil
 	}
-	clean := push.TitleWithoutRequest(*title)
+	clean := push.TitleWithoutInstructions(*title)
 	if clean == "" && *title != "" {
 		return nil
 	}

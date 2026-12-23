@@ -18,6 +18,9 @@ const (
 	fallbackBody = "Your agent has finished processing."
 )
 
+// request is the summary request as the agent gets it.
+var request = push.Instructions(push.SummaryRequest)
+
 // summaryRig is a pump whose agent input and pushes are recorded.
 type summaryRig struct {
 	*StdioPump
@@ -239,7 +242,7 @@ func TestSummaryDoesNotOutliveItsTurn(t *testing.T) {
 
 func TestHistoryLoadHidesTheRequestAndOldSummaries(t *testing.T) {
 	const user = "Fix the login\n"
-	hinted := user + push.SummaryRequest
+	hinted := user + request
 	for cut := 1; cut < len(hinted); cut++ {
 		r := newSummaryRig(t)
 		prompt, _ := r.send("session/prompt", "s", "running") // a reconnect mid-turn
@@ -263,6 +266,35 @@ func TestHistoryLoadHidesTheRequestAndOldSummaries(t *testing.T) {
 	}
 }
 
+// A client marks its own instructions with the same tags and sends them first.
+func TestClientInstructionsNeverReachTheClient(t *testing.T) {
+	own := push.Instructions(strings.Repeat("Draw charts. ", 600)) // larger than an app's hint
+	r := newSummaryRig(t)
+	id, got := r.send("session/prompt", "s", own, "hi")
+	if !slices.Equal(got, []string{own, "hi", request}) {
+		t.Fatalf("agent got %d blocks, want the client's, the text and the request", len(got))
+	}
+	if sent := r.sent("s", "user_message_chunk"); sent != "" {
+		t.Fatalf("buffered prompt has %q", sent)
+	}
+	for _, h := range r.loadRecovery.history["s"] {
+		if strings.Contains(h.line, "ferngeist-") || !strings.Contains(h.line, `"text":"hi"`) {
+			t.Fatalf("replay of the prompt = %s", h.line)
+		}
+	}
+	r.reply(id, endTurn)
+
+	r = newSummaryRig(t)
+	load, _ := r.send("session/load", "s")
+	for _, chunk := range []string{own, "Fix the login", request} {
+		r.chunk("s", "user_message_chunk", chunk)
+	}
+	r.reply(load, `"result":{}`)
+	if sent := r.sent("s", "user_message_chunk"); sent != "Fix the login" {
+		t.Fatalf("loaded user text = %.80q", sent)
+	}
+}
+
 func TestSummaryIsRequestedOncePerChat(t *testing.T) {
 	r := newSummaryRig(t)
 	expect := func(sid string, want []string, texts ...string) string {
@@ -274,9 +306,9 @@ func TestSummaryIsRequestedOncePerChat(t *testing.T) {
 		return id
 	}
 	expect("a", []string{"/compact"}, "/compact")
-	id := expect("a", []string{"one", "two", push.SummaryRequest}, "one", "two")
+	id := expect("a", []string{"one", "two", request}, "one", "two")
 	r.reply(id, `"error":{"code":-1,"message":"rejected"}`)
-	id = expect("a", []string{"again", push.SummaryRequest}, "again")
+	id = expect("a", []string{"again", request}, "again")
 	r.reply(id, `"result":{"stopReason":"end_turn","usage":{"totalTokens":1}}`)
 	id = expect("a", []string{"third"}, "third")
 	r.reply(id, `"error":{"code":-1,"message":"rejected"}`)
@@ -285,11 +317,11 @@ func TestSummaryIsRequestedOncePerChat(t *testing.T) {
 	r.writeErr = errors.New("broken pipe")
 	r.send("session/prompt", "b", "lost")
 	r.writeErr = nil
-	expect("b", []string{"hello", push.SummaryRequest}, "hello")
+	expect("b", []string{"hello", request}, "hello")
 
 	for sid, history := range r.loadRecovery.history {
 		for _, h := range history {
-			if strings.Contains(h.line, "ferngeist-summary") {
+			if strings.Contains(h.line, "ferngeist-") {
 				t.Fatalf("%s's replay carries the request: %s", sid, h.line)
 			}
 		}
@@ -313,11 +345,11 @@ func (r *summaryRig) openSession(method, params string) (id string, got map[stri
 const systemPromptInit = `{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"systemPrompt":{}}}}}`
 
 func TestSystemPromptCarriesTheSummaryRequest(t *testing.T) {
-	request := string(summaryRequestBlock())
+	block := string(instructionsBlock(push.SummaryRequest))
 	for name, tc := range map[string]struct{ params, want string }{
-		"none":              {`{"sessionId":"s","cwd":"/w"}`, `{"mode":"append","content":[` + request + `]}`},
-		"null":              {`{"sessionId":"s","systemPrompt":null}`, `{"mode":"append","content":[` + request + `]}`},
-		"the client's own":  {`{"sessionId":"s","systemPrompt":{"mode":"override","content":[{"type":"text","text":"Be brief."}]}}`, `{"mode":"override","content":[{"type":"text","text":"Be brief."},` + request + `]}`},
+		"none":              {`{"sessionId":"s","cwd":"/w"}`, `{"mode":"append","content":[` + block + `]}`},
+		"null":              {`{"sessionId":"s","systemPrompt":null}`, `{"mode":"append","content":[` + block + `]}`},
+		"the client's own":  {`{"sessionId":"s","systemPrompt":{"mode":"override","content":[{"type":"text","text":"Be brief."}]}}`, `{"mode":"override","content":[{"type":"text","text":"Be brief."},` + block + `]}`},
 		"in the older form": {`{"sessionId":"s","_meta":{"systemPrompt":{"append":"x"}}}`, ``},
 	} {
 		for _, method := range []string{"session/new", "session/load", "session/resume"} {
@@ -331,7 +363,7 @@ func TestSystemPromptCarriesTheSummaryRequest(t *testing.T) {
 				r.reply(id, `"result":{"sessionId":"s"}`)
 				want := []string{"hi"}
 				if tc.want == "" {
-					want = append(want, push.SummaryRequest) // the prompt is the fallback
+					want = append(want, request) // the prompt is the fallback
 				}
 				if _, prompt := r.send("session/prompt", "s", "hi"); !slices.Equal(prompt, want) {
 					t.Fatalf("first prompt = %q, want %q", prompt, want)
@@ -349,7 +381,7 @@ func TestPromptAsksWhenTheSystemPromptDidNot(t *testing.T) {
 		t.Fatalf("agent without the capability got systemPrompt %s", got["systemPrompt"])
 	}
 	r.reply(id, `"result":{"sessionId":"s"}`)
-	if _, prompt := r.send("session/prompt", "s", "hi"); !slices.Contains(prompt, push.SummaryRequest) {
+	if _, prompt := r.send("session/prompt", "s", "hi"); !slices.Contains(prompt, request) {
 		t.Fatalf("first prompt = %q, want the request in it", prompt)
 	}
 
@@ -357,7 +389,7 @@ func TestPromptAsksWhenTheSystemPromptDidNot(t *testing.T) {
 	feedInitialize(r.StdioPump, systemPromptInit)
 	id, _ = r.openSession("session/load", `{"sessionId":"s","cwd":"/w"}`)
 	r.reply(id, `"error":{"code":-32602,"message":"rejected"}`)
-	if _, prompt := r.send("session/prompt", "s", "hi"); !slices.Contains(prompt, push.SummaryRequest) {
+	if _, prompt := r.send("session/prompt", "s", "hi"); !slices.Contains(prompt, request) {
 		t.Fatalf("prompt after a failed load = %q, want the request in it", prompt)
 	}
 }
@@ -382,7 +414,7 @@ func TestDisabledSummariesAreStillHidden(t *testing.T) {
 
 func TestChatTitlesNeverCarryTheRequest(t *testing.T) {
 	r := newSummaryRig(t)
-	title, _ := json.Marshal("Fix login " + push.SummaryRequest[:60] + "…")
+	title, _ := json.Marshal("Fix login " + request[:60] + "…")
 	r.update("s", "session_info_update", `,"title":`+string(title))
 	if line := r.loadRecovery.history["s"][0].line; !strings.Contains(line, `"title":"Fix login"`) {
 		t.Fatalf("title update = %s", line)

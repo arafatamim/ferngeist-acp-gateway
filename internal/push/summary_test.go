@@ -20,24 +20,31 @@ func TestSummaryBodyIsOneCappedLine(t *testing.T) {
 	}
 }
 
-func TestTitleWithoutRequestAtAnyCut(t *testing.T) {
-	full := "Fix login\n" + SummaryRequest
+func TestTitleWithoutInstructionsAtAnyCut(t *testing.T) {
+	block := Instructions(SummaryRequest)
+	full := "Fix login\n" + block
 	for cut := len("Fix login\n<f"); cut < len(full); cut++ {
 		for _, ellipsis := range []string{"", "…", "..."} {
-			if got := TitleWithoutRequest(full[:cut] + ellipsis); got != "Fix login" {
+			if got := TitleWithoutInstructions(full[:cut] + ellipsis); got != "Fix login" {
 				t.Fatalf("cut at %d%s: title = %q", cut, ellipsis, got)
 			}
 		}
 	}
-	if got := TitleWithoutRequest(full); got != "Fix login" {
+	if got := TitleWithoutInstructions(full); got != "Fix login" {
 		t.Fatalf("title with the whole request = %q", got)
 	}
 	for _, title := range []string{"", "Fix a < b", "Use <form> tags...", "Wait…"} {
-		if got := TitleWithoutRequest(title); got != title {
-			t.Fatalf("TitleWithoutRequest(%q) = %q, want it unchanged", title, got)
+		if got := TitleWithoutInstructions(title); got != title {
+			t.Fatalf("TitleWithoutInstructions(%q) = %q, want it unchanged", title, got)
 		}
 	}
-	if got := TitleWithoutRequest(SummaryRequest); got != "" {
-		t.Fatalf("a title that is only the request became %q, want empty", got)
+	if got := TitleWithoutInstructions(block); got != "" {
+		t.Fatalf("a title that is only instructions became %q, want empty", got)
+	}
+	// A client's block first, the gateway's after the user's text.
+	for _, title := range []string{block + " Fix login " + block, block + " Fix login " + block[:40] + "…", block + " Fix login <ferng…"} {
+		if got := TitleWithoutInstructions(title); got != "Fix login" {
+			t.Fatalf("title with two blocks = %q", got)
+		}
 	}
 }

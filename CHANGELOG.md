@@ -4,6 +4,7 @@
 
 - *(push)* Put the agent's own turn summary in the turn-complete push
 - *(push)* Name the agent's current plan step in progress pushes
+- *(session)* Hide ferngeist instruction blocks from clients
 
 ### 🐛 Bug Fixes
 

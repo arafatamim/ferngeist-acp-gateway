@@ -1577,9 +1577,12 @@ took. The text can quote the conversation, so treat it as private on a lock
 screen. `FERNGEIST_GATEWAY_TURN_SUMMARIES=0` turns the request, the pushed
 summaries and the plan steps below off.
 
-The gateway removes the request and the summary blocks from the message chunks
-and chat titles it sends, live and replayed, so a chunk can arrive split in two
-or not at all. A block with more message text after it was quoted by the agent
+The request is wrapped in `<ferngeist-instructions>` tags. A client may put
+instructions of its own for the agent in the same tags, as a text block of the
+prompt or in `systemPrompt`. The gateway removes every such block, and the
+summary blocks, from the message chunks and chat titles it sends, live and
+replayed, so a chunk can arrive split in two or not at all. An instructions
+block longer than 16 KiB is passed on as ordinary text. A block with more message text after it was quoted by the agent
 and is kept. Compaction summaries are passed on as the agent wrote them. Clients
 that open the same chat without the gateway do see the request and the blocks.
 

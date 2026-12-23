@@ -158,7 +158,7 @@ func (p *StdioPump) observeACPState(f *frame) {
 	f.replaceBody([]byte(replacement))
 	f.replaced = true
 	// The turn failed, so the agent may not have kept the summary request.
-	p.summaryRequests.release(f.origin.promptSession, responseIDKey(*f.probe.ID))
+	p.instructed.release(f.origin.promptSession, responseIDKey(*f.probe.ID))
 	// The replacement is a synthesized frame; re-probe it cheaply so the
 	// stages below see the frame actually forwarded.
 	if rp, ok := parseFrameProbe(f.raw); ok {
