@@ -181,9 +181,13 @@ jobs:
 
       - run: sh packaging/ci/wait-daemon.sh "$(cygpath -u "$LOCALAPPDATA")/$SVC_REL" 'LAN ENABLED +true'
 
+      # Git's GNU tar comes first on PATH here, as on machines with Git or
+      # Cygwin tools; the installer must still use the inbox tar.
       - name: Re-running install.ps1 keeps it running
         shell: pwsh
-        run: ./packaging/install.ps1 -Yes
+        run: |
+          $env:Path = "$env:ProgramFiles\Git\usr\bin;$env:Path"
+          ./packaging/install.ps1 -Yes
 
       - run: sh packaging/ci/wait-daemon.sh "$(cygpath -u "$LOCALAPPDATA")/$SVC_REL" 'LAN ENABLED +true'
 

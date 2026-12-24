@@ -46,8 +46,11 @@ if ($env:OS -ne 'Windows_NT') {
 if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) {
     Throw-Err "curl.exe not found (inbox on Windows 10 1803+). Install it and re-run."
 }
-if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
-    Throw-Err "tar.exe not found (inbox on Windows 10 1809+). Install it and re-run."
+# By full path: a GNU tar earlier on PATH (Git, Cygwin, MSYS2) takes the C: in
+# the zip path for a remote host, and cannot read zip files anyway.
+$tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
+if (-not (Test-Path -LiteralPath $tarExe)) {
+    Throw-Err "$tarExe not found (inbox on Windows 10 1809+)."
 }
 
 # ---------------------------------------------------------------------------
@@ -128,7 +131,7 @@ if ($expected -ne $actual) {
 # ---------------------------------------------------------------------------
 $extractDir = Join-Path $setupDir 'extract'
 New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-& tar.exe -xf $zipPath -C $extractDir
+& $tarExe -xf $zipPath -C $extractDir
 if ($LASTEXITCODE -ne 0) { Throw-Err "extract failed for $asset (tar exit $LASTEXITCODE)" }
 
 $exe = Get-ChildItem -Path $extractDir -Recurse -Filter 'ferngeist-gateway.exe' | Select-Object -First 1
