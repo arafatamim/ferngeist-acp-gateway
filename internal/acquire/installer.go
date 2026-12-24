@@ -32,8 +32,9 @@ type Installer struct {
 	// mu guards install jobs and the npm agent fields (see npm.go).
 	mu            sync.Mutex
 	jsRuntime     string
-	npmInstalling map[string]bool // install dir -> background install running
-	npmFailed     map[string]bool // install dir -> last install failed; launch through npm exec
+	npmInstalling map[string]bool       // install dir -> background install running
+	npmFailed     map[string]npmFailure // install dir -> why the last install failed
+	cgroup        Cgroup
 
 	binaryCtx  context.Context
 	stopBinary context.CancelFunc
@@ -56,6 +57,7 @@ func New(logger *slog.Logger, managedDir string, store *storage.SQLiteStore) *In
 		binaryCtx:  ctx,
 		stopBinary: cancel,
 		binaryJobs: make(map[string]*binaryJob),
+		cgroup:     OwnCgroup(),
 	}
 }
 

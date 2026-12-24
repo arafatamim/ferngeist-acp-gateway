@@ -192,6 +192,8 @@ func (s *Server) writeAgentLaunchError(w http.ResponseWriter, agentID string, er
 			BytesReceived: installing.BytesReceived,
 			BytesTotal:    installing.BytesTotal,
 		})
+	case errors.Is(err, acquire.ErrOutOfMemory):
+		writeJSON(w, http.StatusServiceUnavailable, errorResponse{Error: err.Error(), Code: "out_of_memory"})
 	case errors.Is(err, runtime.ErrAgentNotDetected),
 		errors.Is(err, runtime.ErrUnsupportedLaunch),
 		errors.Is(err, runtime.ErrRemoteStartNotAllowed),

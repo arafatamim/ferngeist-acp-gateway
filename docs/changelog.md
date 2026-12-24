@@ -43,6 +43,13 @@ against the code.
 
 ## Unreleased
 
+- [additive] `connect` (and the endpoints that launch like it) answers `503` with
+  `code: "out_of_memory"` when the host lacks the memory to install an npm agent,
+  instead of launching through `npm exec`, which needs as much. An agent the host
+  killed for memory has an exit error starting with `out of memory`, and its
+  `agent_crash` push says so. Clients that show the message need no change.
+  (2026-12-24)
+
 - [semantic] `<ferngeist-instructions>…</ferngeist-instructions>` marks text for
   the agent only. The gateway removes every such block, a client's own included,
   from message chunks, replayed prompts and chat titles. A client that marks its

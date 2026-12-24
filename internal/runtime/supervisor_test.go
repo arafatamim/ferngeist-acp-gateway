@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -205,6 +206,38 @@ func TestRecordExitIntentionalMarksStoppedWithoutFailure(t *testing.T) {
 	}
 	if len(failures) != 0 {
 		t.Fatalf("len(failures) = %d, want 0 for an intentional exit", len(failures))
+	}
+}
+
+func TestExitSaysWhenTheAgentWasKilledForMemory(t *testing.T) {
+	if goruntime.GOOS == "windows" {
+		t.Skip("shell agent")
+	}
+	cases := map[string]struct {
+		script string
+		oom    bool
+	}{
+		"killed for memory":           {`echo "oom_kill 1" > "$0"; kill -9 $$`, true},
+		"launcher passes the kill on": {`echo "oom_kill 1" > "$0"; exit 137`, true},
+		"killed by something else":    {`kill -9 $$`, false},
+		"crash after another's kill":  {`echo "oom_kill 1" > "$0"; exit 1`, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
+			supervisor.cgroup = acquire.Cgroup(t.TempDir())
+			agent := mockAgent()
+			agent.Launch = catalog.LaunchConfig{Mode: "external", Command: "sh",
+				Args: []string{"-c", tc.script, filepath.Join(string(supervisor.cgroup), "memory.events")}}
+			proc, err := supervisor.Launch(agent, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-proc.Done()
+			if proc.Err() == nil || errors.Is(proc.Err(), acquire.ErrOutOfMemory) != tc.oom {
+				t.Fatalf("Err() = %v, want out of memory %v", proc.Err(), tc.oom)
+			}
+		})
 	}
 }
 

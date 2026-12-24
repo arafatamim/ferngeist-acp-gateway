@@ -357,7 +357,8 @@ Base path: `/v1`
       allowed, or the device's session limit is reached
     - `424` — agent executable not found (auto-install failed/unavailable)
     - `502` — the agent exited during startup; the message carries its exit
-      error when there was one
+      error when there was one, starting with `out of memory` when the host
+      killed it for memory
     - `503` with `code: "agent_installing"` — the gateway is installing the
       agent's current registry binary or npm package in the background.
       Retry the same request after the interval in `Retry-After` (seconds).
@@ -369,6 +370,9 @@ Base path: `/v1`
       gateway serves the previously installed version if available, or
       returns a launch error. A failed npm install launches the agent
       through `npm exec`. Later requests can retry the install.
+    - `503` with `code: "out_of_memory"` — the host has too little free memory
+      to install the agent's npm package, or ran out while installing it. Show
+      the message instead of retrying; a later request tries the install again.
     - Other `503` responses indicate that the session service is unavailable.
 
 - `POST /v1/agents/{agentId}/stop`

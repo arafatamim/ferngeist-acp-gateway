@@ -2829,6 +2829,16 @@ func TestAgentLaunchErrorOmitsDownloadURL(t *testing.T) {
 	}
 }
 
+func TestAgentLaunchWithoutMemoryTellsTheClientWhy(t *testing.T) {
+	server := newTestServer()
+	rec := httptest.NewRecorder()
+	server.writeAgentLaunchError(rec, "agent", fmt.Errorf("%w: stop other agents", acquire.ErrOutOfMemory))
+	want := "{\"error\":\"out of memory: stop other agents\",\"code\":\"out_of_memory\"}\n"
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != want || rec.Header().Get("Retry-After") != "" {
+		t.Fatalf("response = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 // Agent control endpoints that need the session service must fail loudly (503)
 // when the server was built without one, instead of silently doing nothing.
 func TestAgentControlEndpointsReturnServiceUnavailableWithoutSessionSvc(t *testing.T) {

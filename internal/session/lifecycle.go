@@ -8,11 +8,13 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/acquire"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/agentext"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/push"
@@ -220,7 +222,7 @@ func (rs *RuntimeSession) watchProcess(sess *Session, proc *runtime.Process) {
 	<-proc.Done()
 	intentional := sess.stopping.Load()
 	rs.runtimeSvc.RecordExit(sess.RuntimeID, proc.Err(), intentional)
-	rs.handleProcessExit(sess, intentional)
+	rs.handleProcessExit(sess, intentional, proc.Err())
 	if sess.exited != nil {
 		close(sess.exited)
 	}
@@ -268,7 +270,7 @@ func (rs *RuntimeSession) worktreeBranch(ctx context.Context, cwd string) string
 // exits not preceded by a close (which sets StatusClosing) and, for a genuine
 // crash, removes the session from the registry and store and fires a crash push.
 // An intentional exit finds the session already removed and no-ops.
-func (rs *RuntimeSession) handleProcessExit(sess *Session, intentional bool) {
+func (rs *RuntimeSession) handleProcessExit(sess *Session, intentional bool, exitErr error) {
 	rs.mu.Lock()
 	var deviceIDForPush string
 	var acpSessionIDForPush string
@@ -312,8 +314,15 @@ func (rs *RuntimeSession) handleProcessExit(sess *Session, intentional bool) {
 	// attachment; the client decides whether to surface it based on its own
 	// foreground/background state. Dispatched asynchronously in sendPushNotification.
 	if crashed && !intentional && deviceIDForPush != "" {
-		rs.sendPushNotification(deviceIDForPush, cwdForPush, PushEvent{AcpSessionID: acpSessionIDForPush, Category: push.CategoryAgentCrash, Title: "Agent Crashed", Body: agentForPush + " has stopped unexpectedly."})
+		rs.sendPushNotification(deviceIDForPush, cwdForPush, PushEvent{AcpSessionID: acpSessionIDForPush, Category: push.CategoryAgentCrash, Title: "Agent Crashed", Body: agentForPush + crashReason(exitErr)})
 	}
+}
+
+func crashReason(err error) string {
+	if errors.Is(err, acquire.ErrOutOfMemory) {
+		return " ran out of memory and was stopped."
+	}
+	return " has stopped unexpectedly."
 }
 
 // FindReconnectableByRuntime returns the ID of the existing reconnectable

@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/acquire"
@@ -280,6 +281,9 @@ type Supervisor struct {
 	// installer handles automatic agent acquisition if not present.
 	installer *acquire.Installer
 
+	// cgroup tells a process killed for memory from any other kill.
+	cgroup acquire.Cgroup
+
 	// spares holds one pre-booted process per agent ID; nil until
 	// EnableSpares. closed stops new spares after Close.
 	spares   map[string]*spare
@@ -298,6 +302,7 @@ func NewSupervisor(logger *slog.Logger, baseDir string, store *storage.SQLiteSto
 		baseDir:   baseDir,
 		store:     store,
 		installer: installer,
+		cgroup:    acquire.OwnCgroup(),
 	}
 }
 
@@ -408,6 +413,7 @@ func (s *Supervisor) spawn(agent catalog.Agent, envOverrides map[string]string) 
 	if err != nil {
 		return nil, err
 	}
+	oomKills := s.cgroup.OOMKills()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -426,6 +432,9 @@ func (s *Supervisor) spawn(agent catalog.Agent, envOverrides map[string]string) 
 	// RecordExit when Done fires; nothing else waits on the process.
 	go func() {
 		proc.err = cmd.Wait()
+		if killed(proc.err) && s.cgroup.OOMKills() > oomKills {
+			proc.err = fmt.Errorf("%w: %w", acquire.ErrOutOfMemory, proc.err)
+		}
 		close(proc.done)
 	}()
 	go func() {
@@ -433,6 +442,17 @@ func (s *Supervisor) spawn(agent catalog.Agent, envOverrides map[string]string) 
 		s.captureLogs(runtimeInfo.ID, "stderr", stderrPipe, os.Stderr)
 	}()
 	return proc, nil
+}
+
+// killed reports a process that ended by SIGKILL, or a launcher such as npm
+// exec passing on (as 128+9) that the agent below it did.
+func killed(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && (status.Signaled() && status.Signal() == syscall.SIGKILL || status.ExitStatus() == 128+9)
 }
 
 // register records a spawned process as a running runtime.

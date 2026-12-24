@@ -29,6 +29,10 @@ const (
 // npmInstallTimeout bounds one background `npm install` of an agent package.
 const npmInstallTimeout = 10 * time.Minute
 
+// npmMemoryRetryDelay is how long connects report an install stopped for memory
+// before one starts it again.
+const npmMemoryRetryDelay = 10 * time.Second
+
 // npmCompleteMarker is written into an install dir once `npm install` has
 // succeeded, so a dir left behind by an interrupted install is never launched.
 const npmCompleteMarker = ".ferngeist-complete"
@@ -49,7 +53,8 @@ func (i *Installer) SetJSRuntime(mode string) {
 // Until the install exists, EnsureNpm starts it in the background. With
 // install it returns AgentInstalling so the client retries; without install,
 // or after the install failed, it returns agent unchanged to launch through
-// npm exec. Only version-pinned packages (as the registry publishes them) are
+// npm exec. An install stopped for memory returns ErrOutOfMemory instead, since
+// npm exec needs as much. Only version-pinned packages (as the registry publishes them) are
 // installed: an unpinned spec would freeze on whatever version was current at
 // install time.
 func (i *Installer) EnsureNpm(agent catalog.Agent, install bool) (catalog.Agent, error) {
@@ -77,14 +82,7 @@ func (i *Installer) EnsureNpm(agent catalog.Agent, install bool) (catalog.Agent,
 		if runtimePath == "" {
 			return agent, nil
 		}
-		i.installNpmInBackground(agent.ID, spec, name, dir)
-		i.mu.Lock()
-		failed := i.npmFailed[dir]
-		i.mu.Unlock()
-		if install && !failed {
-			return agent, &AgentInstalling{}
-		}
-		return agent, nil
+		return agent, i.startNpmInstall(agent.ID, spec, name, dir, install)
 	}
 	javascript, err := npmBinIsJavaScript(script)
 	if err != nil {
@@ -171,37 +169,72 @@ func lookupJSRuntime(mode string) string {
 	return ""
 }
 
-// installNpmInBackground runs one `npm install` of spec into dir unless one is
-// already running for it.
-func (i *Installer) installNpmInBackground(agentID, spec, name, dir string) {
+// npmFailure is why an install failed and, for one stopped for memory, when a
+// connect may try it again.
+type npmFailure struct {
+	err     error
+	retryAt time.Time
+}
+
+// startNpmInstall makes sure one `npm install` of spec into dir is running and
+// says what the caller does meanwhile: retry (AgentInstalling), give up
+// (ErrOutOfMemory), or launch through npm exec (nil).
+func (i *Installer) startNpmInstall(agentID, spec, name, dir string, install bool) error {
 	i.mu.Lock()
-	if i.npmInstalling[dir] {
-		i.mu.Unlock()
+	defer i.mu.Unlock()
+	failure, failed := i.npmFailed[dir]
+	running := i.npmInstalling[dir]
+	if install && running && !failed {
+		return &AgentInstalling{}
+	}
+	if errors.Is(failure.err, ErrOutOfMemory) {
+		// Polling clients should see the failure before another attempt starts.
+		if !install || time.Now().Before(failure.retryAt) {
+			return failure.err
+		}
+		delete(i.npmFailed, dir)
+		failed = false
+	}
+	if err := i.cgroup.checkInstallMemory(); err != nil {
+		return err
+	}
+	if !running {
+		if i.npmInstalling == nil {
+			i.npmInstalling = make(map[string]bool)
+		}
+		i.npmInstalling[dir] = true
+		go i.installNpm(agentID, spec, name, dir)
+	}
+	if install && !failed {
+		return &AgentInstalling{}
+	}
+	return nil
+}
+
+// installNpm runs the install startNpmInstall announced and records how it went.
+func (i *Installer) installNpm(agentID, spec, name, dir string) {
+	kills := i.cgroup.OOMKills()
+	err := installNpmPackage(spec, name, dir)
+	if err != nil && i.cgroup.OOMKills() > kills {
+		i.logger.Warn("npm agent install ran out of memory", "agent_id", agentID, "package", spec, "error", err)
+		err = fmt.Errorf("%w: the agent install was stopped; stop other agents or programs and try again", ErrOutOfMemory)
+	} else if err != nil {
+		i.logger.Warn("npm agent install failed; launching through npm exec",
+			"agent_id", agentID, "package", spec, "error", err)
+	} else {
+		i.logger.Info("installed npm agent", "agent_id", agentID, "package", spec, "dir", dir)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	delete(i.npmInstalling, dir)
+	if err == nil {
+		delete(i.npmFailed, dir)
 		return
 	}
-	if i.npmInstalling == nil {
-		i.npmInstalling = make(map[string]bool)
+	if i.npmFailed == nil {
+		i.npmFailed = make(map[string]npmFailure)
 	}
-	i.npmInstalling[dir] = true
-	i.mu.Unlock()
-
-	go func() {
-		err := installNpmPackage(spec, name, dir)
-		i.mu.Lock()
-		delete(i.npmInstalling, dir)
-		if i.npmFailed == nil {
-			i.npmFailed = make(map[string]bool)
-		}
-		// A failed install falls back to npm exec so the agent stays launchable.
-		i.npmFailed[dir] = err != nil
-		i.mu.Unlock()
-		if err != nil {
-			i.logger.Warn("npm agent install failed; launching through npm exec",
-				"agent_id", agentID, "package", spec, "error", err)
-			return
-		}
-		i.logger.Info("installed npm agent", "agent_id", agentID, "package", spec, "dir", dir)
-	}()
+	i.npmFailed[dir] = npmFailure{err: err, retryAt: time.Now().Add(npmMemoryRetryDelay)}
 }
 
 // installNpmPackage installs spec into dir and marks it complete. Lifecycle
