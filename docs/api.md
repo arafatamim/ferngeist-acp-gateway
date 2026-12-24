@@ -1183,7 +1183,7 @@ clean. Worktrees outlive the chats that use them: they are removed only on an ex
     client to connect to install it. The gateway never calls
     `authenticate`. At most 4 agents are listed at once across all requests,
     each within 10 s and 5 `session/list` pages. A listed agent's process stays
-    warm for 3 min, each agent's line is cached for 10 s for every device, and
+    warm for 3 min (less when memory is short), each agent's line is cached for 10 s for every device, and
     concurrent requests share one in-flight listing per agent. Repo resolution is
     scoped to each listing, including cached agent answers. Chats whose cwd or
     repo folder is confirmed absent are omitted; filesystem permission errors

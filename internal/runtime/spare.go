@@ -18,6 +18,21 @@ const spareIdleTTL = 2 * time.Minute
 // a 1 GB agent and a spare of up to 700MB.
 const spareMinFree = 2 << 30
 
+// agentGrowth is the free memory a running agent is left to grow into.
+const agentGrowth = 1 << 30
+
+// Crowded reports that an agent is running with little memory left to grow, so
+// idle processes should go. With no agent running they are in nobody's way.
+func (s *Supervisor) Crowded() bool {
+	s.mu.Lock()
+	running := false
+	for _, r := range s.runtimes {
+		running = running || r.Status == StatusRunning
+	}
+	s.mu.Unlock()
+	return running && s.cgroup.Free() < agentGrowth
+}
+
 // spare is a pre-booted process waiting for its agent's next Launch. Booting
 // an agent (runtime start, module load) is 300-900ms of every connect; a spare
 // has already paid it, so the client's initialize answers at once. proc is nil

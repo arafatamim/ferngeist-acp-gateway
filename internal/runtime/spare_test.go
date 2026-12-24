@@ -117,6 +117,39 @@ func TestLaunchStartsNoSpareWhenMemoryIsShort(t *testing.T) {
 	}
 }
 
+func TestCrowdedOnlyWhileAnAgentRunsShortOfMemory(t *testing.T) {
+	baseDir := t.TempDir()
+	buildMockAgent(t, baseDir)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor.cgroup = acquire.Cgroup(t.TempDir())
+	use := func(current string) {
+		t.Helper()
+		for name, bytes := range map[string]string{"memory.max": "2147483648", "memory.current": current} {
+			if err := os.WriteFile(filepath.Join(string(supervisor.cgroup), name), []byte(bytes), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	use("1610612736")
+	if supervisor.Crowded() {
+		t.Fatal("crowded with no agent running")
+	}
+	proc := launchMock(t, supervisor)
+	if !supervisor.Crowded() {
+		t.Fatal("not crowded with an agent running and 512 MB free")
+	}
+	use("536870912")
+	if supervisor.Crowded() {
+		t.Fatal("crowded with 1.5 GB free")
+	}
+	use("1610612736")
+	_ = proc.Stop(2 * time.Second)
+	supervisor.RecordExit(proc.Runtime.ID, nil, true)
+	if supervisor.Crowded() {
+		t.Fatal("crowded after the agent stopped")
+	}
+}
+
 func TestCloseStopsSpares(t *testing.T) {
 	supervisor := newSpareSupervisor(t)
 	launchMock(t, supervisor)

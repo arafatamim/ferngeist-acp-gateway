@@ -25,12 +25,21 @@ func (l *Lister) startMaintenanceLocked() {
 		for {
 			select {
 			case now := <-tick.C:
-				l.maintain(now, pressure.increased())
+				l.maintain(now, pressure.increased() || l.crowdsAgents())
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
+}
+
+// crowdsAgents reports idle listing processes held while a chat's agent is short
+// of memory. Stalls alone show that too late, or never where PSI is missing.
+func (l *Lister) crowdsAgents() bool {
+	l.mu.Lock()
+	idle := len(l.warm)
+	l.mu.Unlock()
+	return idle > 0 && l.runtime.Crowded()
 }
 
 func (l *Lister) maintain(now time.Time, pressure bool) {

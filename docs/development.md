@@ -122,7 +122,8 @@ the previous sample reclaims one least recently used idle listing process; the
 next sample determines whether to reclaim another. Borrowed listing connections
 and chat/session processes are outside that idle pool. There is no process-count
 cap. Where PSI is unavailable, including other operating systems, the existing
-three-minute warm-process expiry still applies. The polling interval limits
+three-minute warm-process expiry still applies. Idle listing processes are also
+reclaimed while a chat's agent is running with under 1 GB of memory free. The polling interval limits
 sampling and discard work; it is not calibrated against real-agent workloads.
 
 The package measurement excludes authentication, HTTP transport and the final
