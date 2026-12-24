@@ -40,9 +40,9 @@ func (c Cgroup) OOMKills() int64 {
 	return kills
 }
 
-// free returns the bytes processes can still take: what the host has left,
+// Free returns the bytes processes can still take: what the host has left,
 // swap included, within the group's own limit.
-func (c Cgroup) free() int64 {
+func (c Cgroup) Free() int64 {
 	free := int64(math.MaxInt64)
 	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
 		if available, ok := field(raw, "MemAvailable:"); ok {
@@ -99,7 +99,7 @@ const npmInstallMemory = 384 << 20
 
 // checkInstallMemory returns an ErrOutOfMemory when an install has no room.
 func (c Cgroup) checkInstallMemory() error {
-	free := c.free()
+	free := c.Free()
 	if free >= npmInstallMemory {
 		return nil
 	}

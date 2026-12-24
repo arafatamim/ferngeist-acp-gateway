@@ -3,8 +3,12 @@ package runtime
 import (
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/acquire"
 )
 
 func newSpareSupervisor(t *testing.T) *Supervisor {
@@ -94,6 +98,22 @@ func TestLaunchWithEnvOverridesNeverUsesSpare(t *testing.T) {
 	t.Cleanup(func() { _ = proc.Stop(2 * time.Second) })
 	if proc == spare {
 		t.Fatal("a spare runs on the daemon and profile env; an env override must launch cold")
+	}
+}
+
+func TestLaunchStartsNoSpareWhenMemoryIsShort(t *testing.T) {
+	supervisor := newSpareSupervisor(t)
+	supervisor.cgroup = acquire.Cgroup(t.TempDir())
+	for name, bytes := range map[string]string{"memory.max": "2147483648", "memory.current": "104857600"} {
+		if err := os.WriteFile(filepath.Join(string(supervisor.cgroup), name), []byte(bytes), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launchMock(t, supervisor)
+	supervisor.mu.Lock()
+	defer supervisor.mu.Unlock()
+	if len(supervisor.spares) != 0 {
+		t.Fatal("started a spare without room for it")
 	}
 }
 

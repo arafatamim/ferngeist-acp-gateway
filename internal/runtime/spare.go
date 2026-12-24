@@ -13,6 +13,11 @@ import (
 // a list → open-chat hop, and the app's 30s list poll keeps renewing it.
 const spareIdleTTL = 2 * time.Minute
 
+// spareMinFree is the free memory a spare needs. It starts right after another
+// process of the same agent, before that one has grown, so this leaves room for
+// a 1 GB agent and a spare of up to 700MB.
+const spareMinFree = 2 << 30
+
 // spare is a pre-booted process waiting for its agent's next Launch. Booting
 // an agent (runtime start, module load) is 300-900ms of every connect; a spare
 // has already paid it, so the client's initialize answers at once. proc is nil
@@ -75,8 +80,12 @@ func (s *Supervisor) claimSpare(agent catalog.Agent) *Process {
 }
 
 // refillSpare starts agent's next spare in the background unless spares are
-// off, one already exists, or the supervisor is closed.
+// off, one already exists, the supervisor is closed, or memory is short: a
+// slower next launch is better than running out during this one.
 func (s *Supervisor) refillSpare(agent catalog.Agent) {
+	if s.cgroup.Free() < spareMinFree {
+		return
+	}
 	s.mu.Lock()
 	if s.spares == nil || s.closed || s.spares[agent.ID] != nil {
 		s.mu.Unlock()
