@@ -75,10 +75,10 @@ type acpState struct {
 // presence of result.protocolVersion, which only initialize responses carry —
 // along with the agent name and close capability it advertises. The typed
 // decode runs once per agent process: only the first initialize response gets
-// past the probe check and the cache check.
-func (s *acpState) observeInitialize(probe frameProbe, raw []byte) {
+// past the probe check and the cache check, and only that one returns true.
+func (s *acpState) observeInitialize(probe frameProbe, raw []byte) bool {
 	if probe.Result == nil || probe.Result.ProtocolVersion == nil || s.initializeResponse() != nil {
-		return
+		return false
 	}
 	var typed struct {
 		Result *acp.InitializeResponse `json:"result"`
@@ -91,7 +91,7 @@ func (s *acpState) observeInitialize(probe frameProbe, raw []byte) {
 	defer s.mu.Unlock()
 	s.initResponse = append([]byte(nil), raw...)
 	if typed.Result == nil {
-		return
+		return true
 	}
 	if typed.Result.AgentCapabilities.SessionCapabilities.Close != nil {
 		s.closeSupported = true
@@ -104,6 +104,7 @@ func (s *acpState) observeInitialize(probe frameProbe, raw []byte) {
 		}
 		s.agentName = name
 	}
+	return true
 }
 
 // initializeResponse returns the cached initialize response, or nil.

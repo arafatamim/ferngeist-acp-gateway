@@ -41,15 +41,37 @@ func waitSpare(t *testing.T, s *Supervisor, agentID string) *Process {
 	return nil
 }
 
+// launchReady launches the mock agent and reports it ready, which starts the
+// next spare.
+func launchReady(t *testing.T, s *Supervisor) *Process {
+	t.Helper()
+	proc := launchMock(t, s)
+	proc.Ready()
+	return proc
+}
+
+func TestSpareWaitsUntilTheLaunchedAgentIsReady(t *testing.T) {
+	supervisor := newSpareSupervisor(t)
+	proc := launchMock(t, supervisor)
+	supervisor.mu.Lock()
+	early := len(supervisor.spares)
+	supervisor.mu.Unlock()
+	if early != 0 {
+		t.Fatal("a spare started while the launched agent was still starting")
+	}
+	proc.Ready()
+	waitSpare(t, supervisor, "mock-acp")
+}
+
 func TestLaunchClaimsPrebootedSpare(t *testing.T) {
 	supervisor := newSpareSupervisor(t)
-	first := launchMock(t, supervisor)
+	first := launchReady(t, supervisor)
 	spare := waitSpare(t, supervisor, "mock-acp")
 	if got := len(supervisor.List()); got != 1 {
 		t.Fatalf("len(List()) = %d with a spare waiting, want 1: spares stay unlisted", got)
 	}
 
-	second := launchMock(t, supervisor)
+	second := launchReady(t, supervisor)
 	if second != spare || second.Runtime.PID != spare.Runtime.PID {
 		t.Fatalf("second Launch got pid %d, want the spare's pid %d", second.Runtime.PID, spare.Runtime.PID)
 	}
@@ -66,7 +88,7 @@ func TestLaunchClaimsPrebootedSpare(t *testing.T) {
 
 func TestLaunchSkipsSpareForChangedLaunch(t *testing.T) {
 	supervisor := newSpareSupervisor(t)
-	launchMock(t, supervisor)
+	launchReady(t, supervisor)
 	stale := waitSpare(t, supervisor, "mock-acp")
 
 	agent := mockAgent()
@@ -88,7 +110,7 @@ func TestLaunchSkipsSpareForChangedLaunch(t *testing.T) {
 
 func TestLaunchWithEnvOverridesNeverUsesSpare(t *testing.T) {
 	supervisor := newSpareSupervisor(t)
-	launchMock(t, supervisor)
+	launchReady(t, supervisor)
 	spare := waitSpare(t, supervisor, "mock-acp")
 
 	proc, err := supervisor.Launch(mockAgent(), map[string]string{"TOKEN": "x"})
@@ -109,7 +131,7 @@ func TestLaunchStartsNoSpareWhenMemoryIsShort(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	launchMock(t, supervisor)
+	launchReady(t, supervisor)
 	supervisor.mu.Lock()
 	defer supervisor.mu.Unlock()
 	if len(supervisor.spares) != 0 {
@@ -152,7 +174,7 @@ func TestCrowdedOnlyWhileAnAgentRunsShortOfMemory(t *testing.T) {
 
 func TestCloseStopsSpares(t *testing.T) {
 	supervisor := newSpareSupervisor(t)
-	launchMock(t, supervisor)
+	launchReady(t, supervisor)
 	spare := waitSpare(t, supervisor, "mock-acp")
 
 	supervisor.Close()

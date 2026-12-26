@@ -42,7 +42,7 @@ type spare struct {
 	timer *time.Timer
 }
 
-// EnableSpares turns on pre-booting: after each launch without env overrides,
+// EnableSpares turns on pre-booting: once a launch without env overrides is ready,
 // the supervisor starts one idle process of that agent for the next launch to
 // claim. Called by the daemon; Close stops the spares left.
 func (s *Supervisor) EnableSpares() {
@@ -96,7 +96,8 @@ func (s *Supervisor) claimSpare(agent catalog.Agent) *Process {
 
 // refillSpare starts agent's next spare in the background unless spares are
 // off, one already exists, the supervisor is closed, or memory is short: a
-// slower next launch is better than running out during this one.
+// slower next launch is better than running out during this one. It runs from
+// Process.Ready, never straight from Launch.
 func (s *Supervisor) refillSpare(agent catalog.Agent) {
 	if s.cgroup.Free() < spareMinFree {
 		return

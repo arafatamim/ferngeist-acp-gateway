@@ -54,9 +54,12 @@ Every connection creates a persistent gateway session with:
 > per-agent stop closes every session for the agent. The supervisor never
 > auto-restarts a process: a crash is reported and the session is reclaimed.
 >
-> "Fresh" does not mean cold: after each launch without caller env overrides the
+> "Fresh" does not mean cold: once a process launched without caller env
+> overrides answers `initialize`, the
 > supervisor pre-boots one spare process of that agent (`internal/runtime/spare.go`),
 > unlisted until claimed, and the next connect takes it instead of spawning.
+> Waiting for that answer keeps two processes from running an agent's first-run
+> setup at once, which crashes OpenCode while it creates or migrates its database.
 > The spare runs on the daemon environment, the same environment a cold launch
 > without overrides would get.
 > Agent startup is 300–900ms of a cold connect; a booted spare answers

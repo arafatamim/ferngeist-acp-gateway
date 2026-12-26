@@ -199,6 +199,18 @@ type Process struct {
 	// is what the process was started as (see spareKey).
 	logsDone  chan struct{}
 	launchKey string
+	// onReady starts the agent's next spare; nil when the launch refills none.
+	onReady func()
+}
+
+// Ready tells the supervisor the agent answered initialize, so its first-run
+// setup is done and the next spare may start. Starting two processes at once
+// can crash one: OpenCode creates and migrates its database without a lock
+// (https://github.com/anomalyco/opencode/issues/53879). The owner calls it once.
+func (p *Process) Ready() {
+	if p.onReady != nil {
+		p.onReady()
+	}
 }
 
 // Done is closed when the process has exited.
@@ -326,7 +338,7 @@ func (s *Supervisor) Launch(agent catalog.Agent, envOverrides map[string]string)
 			return nil, err
 		}
 	}
-	s.refillSpare(prepared)
+	proc.onReady = func() { s.refillSpare(prepared) }
 	return proc, nil
 }
 
