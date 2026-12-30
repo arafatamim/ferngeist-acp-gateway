@@ -143,7 +143,6 @@ const (
 	pairingCompleteRefill    = 2 * time.Second           // token bucket refill interval for /pair/complete
 	pairingBurstPerIP        = 5                         // burst allowance per source IP
 	pairingBurstGlobal       = 30                        // global burst allowance across all IPs
-	pairingBucketSweepEvery  = time.Minute               // amortized sweep interval for idle per-IP buckets
 	pairingMaxIPBuckets      = 4096                      // hard cap per per-IP bucket map (flood bound)
 	proofSkewWindow          = 5 * time.Minute           // allowed clock drift for proof timestamps
 	proofReplayWindow        = 10 * time.Minute          // nonce validity window to prevent replay
@@ -415,7 +414,6 @@ func normalizeSecurityConfig(cfg config.Config) config.Config {
 
 // ListenAndServe starts the public HTTP server and the optional admin server.
 func (s *Server) ListenAndServe() error {
-	s.workspaceSvc.Prune(context.Background())
 	errCh := make(chan error, 2)
 	go func() {
 		s.logger.Info("api server listening", slog.String("addr", s.httpServer.Addr))
@@ -444,6 +442,15 @@ func (s *Server) ListenAndServe() error {
 		}
 	}
 	return firstErr
+}
+
+// Sweep drops idle rate-limit buckets, expired lockouts and expired proof
+// nonces. The daemon calls it periodically.
+func (s *Server) Sweep() {
+	now := s.now()
+	s.rateLimiter.sweep(now)
+	s.attempts.sweep(now)
+	s.proofNonces.sweep(now)
 }
 
 // Shutdown stops the turn streams, drains the HTTP servers, then the project

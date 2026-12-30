@@ -179,9 +179,8 @@ const maxProofNoncesPerDevice = 16384
 // nonce is never evicted: that would let its request replay. A device at its
 // cap is refused instead, so a flood stalls only the device sending it.
 type proofNonceTracker struct {
-	mu        sync.Mutex
-	nonces    map[string]map[string]time.Time // deviceID -> nonce -> expiry
-	lastSweep time.Time
+	mu     sync.Mutex
+	nonces map[string]map[string]time.Time // deviceID -> nonce -> expiry
 }
 
 // newProofNonceTracker creates an empty nonce tracker.
@@ -189,24 +188,26 @@ func newProofNonceTracker() *proofNonceTracker {
 	return &proofNonceTracker{nonces: make(map[string]map[string]time.Time)}
 }
 
+// sweep drops expired nonces. use never scans every device itself: a full-map
+// scan on every request is O(request-rate x window) and attacker-amplifiable.
+func (t *proofNonceTracker) sweep(now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id, nonces := range t.nonces {
+		if sweepExpiredNonces(nonces, now) == 0 {
+			delete(t.nonces, id)
+		}
+	}
+}
+
 // use records a device's nonce until now + proofReplayWindow. fresh is false
 // for a replay; full reports the device is at its cap, and records nothing.
-// Expired nonces are swept at most once per minute (amortized): a full-map scan
-// on every request is O(request-rate x window) and attacker-amplifiable.
 func (t *proofNonceTracker) use(deviceID, nonce string, now time.Time) (fresh, full bool) {
 	if nonce == "" {
 		return false, false
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if now.Sub(t.lastSweep) >= time.Minute {
-		t.lastSweep = now
-		for id, nonces := range t.nonces {
-			if sweepExpiredNonces(nonces, now) == 0 {
-				delete(t.nonces, id)
-			}
-		}
-	}
 	nonces := t.nonces[deviceID]
 	if expiresAt, ok := nonces[nonce]; ok && expiresAt.After(now) {
 		return false, false

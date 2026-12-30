@@ -16,14 +16,9 @@ type attachClaim struct {
 	ExpiresAt time.Time
 }
 
-const (
-	// attachTokenSweepEvery bounds how often Mint/Validate scan for expired
-	// tokens; expiry itself is governed by each claim's TTL.
-	attachTokenSweepEvery = time.Minute
-	// maxAttachTokens hard-bounds the map under a mint flood inside one
-	// sweep window. Overflow evicts the soonest-expiring entry first.
-	maxAttachTokens = 4096
-)
+// maxAttachTokens hard-bounds the map under a mint flood between two sweeps.
+// Overflow evicts the soonest-expiring entry first.
+const maxAttachTokens = 4096
 
 // TokenService mints and validates single-use attach tokens for session
 // reconnection.
@@ -32,7 +27,6 @@ type TokenService struct {
 	mu           sync.Mutex
 	now          func() time.Time
 	attachTokens map[string]attachClaim
-	lastSweep    time.Time
 }
 
 // NewTokenService creates a new attach token service.
@@ -55,7 +49,6 @@ func (s *TokenService) Mint(sessionID, deviceID string, ttl time.Duration) (stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now().UTC()
-	s.maybeSweepLocked(now)
 	if len(s.attachTokens) >= maxAttachTokens {
 		// Fresh flood: sweep first, then evict the soonest-expiring entry
 		// so the map stays bounded without refusing new mints.
@@ -76,7 +69,6 @@ func (s *TokenService) Mint(sessionID, deviceID string, ttl time.Duration) (stri
 func (s *TokenService) Validate(token string) (sessionID, deviceID string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.maybeSweepLocked(s.now().UTC())
 	claim, ok := s.attachTokens[token]
 	if !ok {
 		return "", "", ErrAttachTokenInvalid
@@ -89,15 +81,11 @@ func (s *TokenService) Validate(token string) (sessionID, deviceID string, err e
 	return claim.SessionID, claim.DeviceID, nil
 }
 
-// maybeSweepLocked evicts expired tokens at most every attachTokenSweepEvery.
-// Amortized (no goroutine, no per-call O(n) scan): memory is bounded to live
-// tokens plus one sweep interval of dead ones. Caller holds s.mu.
-func (s *TokenService) maybeSweepLocked(now time.Time) {
-	if now.Sub(s.lastSweep) < attachTokenSweepEvery {
-		return
-	}
-	s.lastSweep = now
-	s.sweepLocked(now)
+// Sweep deletes every token past its TTL. The daemon calls it periodically.
+func (s *TokenService) Sweep() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked(s.now().UTC())
 }
 
 // sweepLocked deletes every token past its TTL. Caller holds s.mu.

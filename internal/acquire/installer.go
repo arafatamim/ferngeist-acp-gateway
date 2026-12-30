@@ -77,18 +77,24 @@ func (i *Installer) installBinary(ctx context.Context, agent catalog.Agent, targ
 	}
 
 	i.logger.Info("acquired registry binary", "agent_id", agent.ID, "version", agent.Registry.Version, "target_path", installedPath)
-	if i.store != nil {
-		if err := i.store.SaveAcquiredBinary(ctx, storage.AcquiredBinaryRecord{
-			AgentID:     agent.ID,
-			Version:     agent.Registry.Version,
-			Path:        installedPath,
-			ArchiveURL:  agent.Registry.CurrentBinaryArchiveURL,
-			InstalledAt: time.Now().UTC(),
-		}); err != nil {
-			i.logger.Warn("persist acquired binary failed", "agent_id", agent.ID, "error", err)
-		}
-	}
+	i.recordBinary(ctx, agent, installedPath)
 	return installedPath, nil
+}
+
+// recordBinary notes path as the version in use, which PruneBinaries keeps.
+func (i *Installer) recordBinary(ctx context.Context, agent catalog.Agent, path string) {
+	if i.store == nil {
+		return
+	}
+	if err := i.store.SaveAcquiredBinary(ctx, storage.AcquiredBinaryRecord{
+		AgentID:     agent.ID,
+		Version:     agent.Registry.Version,
+		Path:        path,
+		ArchiveURL:  agent.Registry.CurrentBinaryArchiveURL,
+		InstalledAt: time.Now().UTC(),
+	}); err != nil {
+		i.logger.Warn("persist acquired binary failed", "agent_id", agent.ID, "error", err)
+	}
 }
 
 func (i *Installer) cachedBinary(ctx context.Context, agent catalog.Agent, targetPath, archiveName string) (string, bool) {
@@ -104,11 +110,13 @@ func (i *Installer) cachedBinary(ctx context.Context, agent catalog.Agent, targe
 	if archive && filepath.IsLocal(entry) {
 		cached := filepath.Join(bundle, entry)
 		if isBundleFile(bundle, cached) {
+			i.recordBinary(ctx, agent, cached) // after a failed save or a registry rollback
 			return cached, true
 		}
 	}
 	if !archive {
 		if cached := rawBinaryPath(targetPath, agent.Registry.Version, archiveName); isBundleFile(bundle, cached) {
+			i.recordBinary(ctx, agent, cached)
 			return cached, true
 		}
 		if record.Path == "" && isLegacyBinary(parent, targetPath) {
@@ -135,6 +143,57 @@ func (i *Installer) recordedBinary(ctx context.Context, agentID, parent string) 
 		return record, ""
 	}
 	return storage.AcquiredBinaryRecord{}, ""
+}
+
+// PruneBinaries removes registry binary versions older than the recorded one,
+// plus whatever an interrupted install left behind. A version newer than the
+// record is kept: its save may not have happened. Run it before any agent
+// launches: a running agent may still load files from its version.
+func (i *Installer) PruneBinaries() {
+	agents, err := os.ReadDir(i.managedDir)
+	if err != nil {
+		return
+	}
+	for _, agent := range agents {
+		if agent.IsDir() {
+			i.pruneAgentBinaries(agent.Name())
+		}
+	}
+}
+
+func (i *Installer) pruneAgentBinaries(agentID string) {
+	parent := filepath.Join(i.managedDir, agentID)
+	record, bundle := i.recordedBinary(context.Background(), agentID, parent)
+	if record.Path == "" {
+		return // nothing says which version is in use
+	}
+	keep := bundle
+	if keep == "" {
+		keep = record.Path // a legacy single-file install
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		i.logger.Warn("prune registry binaries failed", "dir", parent, "error", err)
+		return
+	}
+	for _, e := range entries {
+		path := filepath.Join(parent, e.Name())
+		versionDir := strings.HasPrefix(e.Name(), "bundle-") || strings.HasPrefix(e.Name(), ".archive-")
+		stale := e.Type().IsRegular() || (e.IsDir() && versionDir)
+		if path == keep || !stale || (strings.HasPrefix(e.Name(), "bundle-") && modifiedAfter(e, record.InstalledAt)) {
+			continue
+		}
+		if err := os.RemoveAll(path); err != nil {
+			i.logger.Warn("prune registry binary failed", "path", path, "error", err)
+		}
+	}
+}
+
+// modifiedAfter reports whether e changed after t. An unreadable entry counts
+// as changed, so it is kept.
+func modifiedAfter(e os.DirEntry, t time.Time) bool {
+	info, err := e.Info()
+	return err != nil || info.ModTime().After(t)
 }
 
 func isLegacyBinary(parent, path string) bool {

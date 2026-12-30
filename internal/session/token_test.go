@@ -163,7 +163,7 @@ func TestMintContainsCorrectClaims(t *testing.T) {
 }
 
 // TestExpiredTokensSwept fails while expired-but-never-presented tokens linger:
-// minting after the TTL + sweep interval must not grow the map.
+// Sweep must drop them and keep the live ones.
 func TestExpiredTokensSwept(t *testing.T) {
 	t0 := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	svc, current := newTestTokenServiceAt(t0)
@@ -171,35 +171,16 @@ func TestExpiredTokensSwept(t *testing.T) {
 	if _, err := svc.Mint("s1", "d1", time.Minute); err != nil {
 		t.Fatalf("Mint() error = %v", err)
 	}
-	*current = t0.Add(2 * time.Minute) // past TTL (1m) and sweep interval
-	if _, err := svc.Mint("s2", "d1", time.Minute); err != nil {
+	if _, err := svc.Mint("s2", "d1", time.Hour); err != nil {
 		t.Fatalf("Mint() error = %v", err)
 	}
+	*current = t0.Add(2 * time.Minute)
+	svc.Sweep()
 	svc.mu.Lock()
 	n := len(svc.attachTokens)
 	svc.mu.Unlock()
 	if n != 1 {
 		t.Fatalf("len(attachTokens) = %d, want 1 (expired entry swept)", n)
-	}
-}
-
-// TestValidateSweepsExpiredTokens covers the Validate-triggered sweep path.
-func TestValidateSweepsExpiredTokens(t *testing.T) {
-	t0 := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
-	svc, current := newTestTokenServiceAt(t0)
-
-	if _, err := svc.Mint("s1", "d1", time.Minute); err != nil {
-		t.Fatalf("Mint() error = %v", err)
-	}
-	*current = t0.Add(2 * time.Minute)
-	if _, _, err := svc.Validate("never-minted"); err != ErrAttachTokenInvalid {
-		t.Fatalf("Validate() error = %v, want %v", err, ErrAttachTokenInvalid)
-	}
-	svc.mu.Lock()
-	n := len(svc.attachTokens)
-	svc.mu.Unlock()
-	if n != 0 {
-		t.Fatalf("len(attachTokens) = %d, want 0 (expired entry swept)", n)
 	}
 }
 

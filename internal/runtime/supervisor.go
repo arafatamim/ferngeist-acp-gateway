@@ -542,13 +542,19 @@ func (s *Supervisor) RecordExit(runtimeID string, waitErr error, intentional boo
 	}
 }
 
-// List returns all runtimes currently managed by the supervisor, sorted by
-// creation time in descending order (newest first). Stopped runtimes outside
-// the retention window are pruned before returning.
-func (s *Supervisor) List() []Runtime {
+// Sweep removes stopped runtimes past the retention window. The daemon calls it
+// periodically.
+func (s *Supervisor) Sweep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneStoppedRuntimesLocked(s.now().UTC())
+}
+
+// List returns all runtimes currently managed by the supervisor, sorted by
+// creation time in descending order (newest first).
+func (s *Supervisor) List() []Runtime {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	out := make([]Runtime, 0, len(s.runtimes))
 	for _, runtimeInfo := range s.runtimes {
@@ -569,7 +575,6 @@ func (s *Supervisor) List() []Runtime {
 func (s *Supervisor) Get(runtimeID string) (Runtime, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneStoppedRuntimesLocked(s.now().UTC())
 
 	runtimeInfo, ok := s.runtimes[runtimeID]
 	if !ok {
@@ -587,7 +592,6 @@ func (s *Supervisor) Get(runtimeID string) (Runtime, error) {
 func (s *Supervisor) Connect(runtimeID string) (ConnectDescriptor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneStoppedRuntimesLocked(s.now().UTC())
 
 	runtimeInfo, ok := s.runtimes[runtimeID]
 	if !ok {
@@ -613,7 +617,6 @@ func (s *Supervisor) Connect(runtimeID string) (ConnectDescriptor, error) {
 func (s *Supervisor) Logs(runtimeID string) ([]LogEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneStoppedRuntimesLocked(s.now().UTC())
 
 	entries, ok := s.logs[runtimeID]
 	if !ok {
@@ -648,9 +651,8 @@ func (s *Supervisor) AppendLog(runtimeID, stream, message string) {
 func (s *Supervisor) Summary() Summary {
 	// Snapshot under lock, SQLite after unlock: holding s.mu across
 	// ListRecentRuntimeFailures serializes every per-frame appendLog behind
-	// disk I/O. Prune + copy here, merge persisted rows below lock-free.
+	// disk I/O. Copy here, merge persisted rows below lock-free.
 	s.mu.Lock()
-	s.pruneStoppedRuntimesLocked(s.now().UTC())
 
 	summary := Summary{}
 	// Use a map to deduplicate failures by runtime ID

@@ -263,6 +263,125 @@ func TestRegistryInstallUpdatesOnVersionChange(t *testing.T) {
 	}
 }
 
+func TestPruneBinariesKeepsOnlyTheRecordedVersion(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	managed := t.TempDir()
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store)
+	t.Cleanup(installer.Close)
+	write := func(path ...string) string {
+		t.Helper()
+		file := filepath.Join(path...)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	record := func(agentID, path string) {
+		t.Helper()
+		if err := store.SaveAcquiredBinary(t.Context(), storage.AcquiredBinaryRecord{
+			AgentID: agentID, Version: "2", Path: path, ArchiveURL: "https://example.invalid/agent.zip",
+			InstalledAt: time.Now().Add(time.Minute), // newer than every bundle below
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updated := filepath.Join(managed, "updated")
+	current := write(bundleDir(updated, "2", "/agent.zip"), "agent")
+	legacy := filepath.Join(managed, "legacy")
+	legacyCurrent := write(legacy, "agent")
+	record("updated", current)
+	record("legacy", legacyCurrent)
+	want := map[string]bool{
+		current:                                             true,
+		write(updated, "bundle-old", "agent"):               false,
+		write(updated, "agent"):                             false,
+		write(updated, ".download-1"):                       false,
+		write(updated, ".archive-1", "agent"):               false,
+		legacyCurrent:                                       true,
+		write(legacy, "bundle-partial", "agent"):            false,
+		write(managed, "unrecorded", "bundle-old", "agent"): true,
+	}
+
+	installer.PruneBinaries()
+
+	for file, kept := range want {
+		if _, err := os.Stat(file); (err == nil) != kept {
+			t.Errorf("%s kept = %v, want %v", file, err == nil, kept)
+		}
+	}
+}
+
+// The record can lag behind disk: a save that failed, or a registry that rolled
+// back to a cached version. Neither may cost the version in use.
+func TestPruneBinariesKeepsAVersionTheRecordMissed(t *testing.T) {
+	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	managed := t.TempDir()
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store)
+	t.Cleanup(installer.Close)
+	parent := filepath.Join(managed, "agent")
+	installedAt := time.Now().Add(-time.Hour)
+	write := func(version string, modified time.Time) string {
+		t.Helper()
+		bundle := bundleDir(parent, version, "/agent.zip")
+		file := filepath.Join(bundle, "agent")
+		if err := os.MkdirAll(bundle, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(bundle, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	archiveURL := "https://example.invalid/agent.zip"
+	older := write("0", installedAt.Add(-2*time.Hour))
+	recorded := write("2", installedAt)
+	unsaved := write("3", installedAt.Add(time.Minute))
+	if err := store.SaveAcquiredBinary(t.Context(), storage.AcquiredBinaryRecord{
+		AgentID: "agent", Version: "2", Path: recorded, ArchiveURL: archiveURL, InstalledAt: installedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	installer.PruneBinaries()
+
+	if _, err := os.Stat(older); err == nil {
+		t.Error("version older than the record survived")
+	}
+	if _, err := os.Stat(unsaved); err != nil {
+		t.Errorf("version newer than the record was pruned: %v", err)
+	}
+
+	rolledBackTo := write("1", installedAt.Add(-time.Hour))
+	if _, err := installer.ResolveBinary(t.Context(), catalog.Agent{
+		ID:     "agent",
+		Launch: catalog.LaunchConfig{Mode: "external"},
+		Registry: catalog.RegistryInfo{
+			Version: "1", CurrentBinaryPath: "agent", CurrentBinaryArchiveURL: archiveURL,
+		},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	installer.PruneBinaries()
+
+	if _, err := os.Stat(rolledBackTo); err != nil {
+		t.Errorf("rolled-back version in use was pruned: %v", err)
+	}
+}
+
 func TestRegistryLookupIgnoresBinaryRecordOutsideAgentDirectory(t *testing.T) {
 	store, err := storage.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {

@@ -33,7 +33,6 @@ type pairingRateLimiter struct {
 	globalBurst    int                    // max tokens for global bucket
 	startRefill    time.Duration          // refill interval for start buckets
 	completeRefill time.Duration          // refill interval for complete buckets
-	lastSweep      time.Time              // last amortized sweep of idle per-IP buckets
 }
 
 // newPairingRateLimiter creates a rate limiter with configuration-aware defaults.
@@ -65,7 +64,6 @@ func newPairingRateLimiter(cfg config.Config) *pairingRateLimiter {
 		globalBurst:    globalBurst,
 		startRefill:    startRefill,
 		completeRefill: completeRefill,
-		lastSweep:      now,
 	}
 }
 
@@ -79,7 +77,6 @@ func (l *pairingRateLimiter) allow(ip string, isStart bool, now time.Time) bool 
 		ip = "unknown"
 	}
 	now = now.UTC()
-	l.maybeSweep(now)
 	if isStart {
 		bucket, store := l.loadBucket(l.ipStartBuckets, ip, now)
 		if !takeToken(&bucket, now, l.burstPerIP, l.startRefill) {
@@ -128,15 +125,11 @@ func (l *pairingRateLimiter) loadBucket(buckets map[string]tokenBucket, ip strin
 	return tokenBucket{}, true
 }
 
-// maybeSweep evicts idle per-IP buckets at most every pairingBucketSweepEvery.
-// Amortized (no goroutine, no per-request O(n) scan): steady-state memory is
-// bounded to IPs seen since the last sweep plus one sweep interval of churn.
-func (l *pairingRateLimiter) maybeSweep(now time.Time) {
-	if now.Sub(l.lastSweep) < pairingBucketSweepEvery {
-		return
-	}
-	l.lastSweep = now
-	l.sweepBuckets(now)
+// sweep evicts idle per-IP buckets.
+func (l *pairingRateLimiter) sweep(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweepBuckets(now.UTC())
 }
 
 // sweepBuckets deletes per-IP buckets idle longer than twice their full-refill

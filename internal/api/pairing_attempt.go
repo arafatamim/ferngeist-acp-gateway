@@ -119,6 +119,19 @@ func attemptLocked(attempts map[string]attemptState, key string, now time.Time) 
 	return true
 }
 
+// sweep drops lockouts that have run out. Keys still counting failures stay.
+func (t *pairingAttemptTracker) sweep(now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, attempts := range []map[string]attemptState{t.ipAttempts, t.challengeAttempts} {
+		for key, state := range attempts {
+			if state.failures == 0 && now.UTC().After(state.lockedUntil) {
+				delete(attempts, key)
+			}
+		}
+	}
+}
+
 // pairingAttemptKey normalizes a challenge ID into a tracking key. Empty
 // challenge IDs are treated as "active" to track attempts against the current
 // challenge collectively.

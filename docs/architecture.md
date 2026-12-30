@@ -272,9 +272,13 @@ Client-to-agent messages are recorded for debugging/audit. Direction is always c
 Single-use, short-lived (5-minute TTL) nonces used to prove ownership of a session at WebSocket connect time. Minted on session creation and resume. Consumed on first WebSocket connect. 64 hex characters (32 random bytes). Stored in memory only (not persisted to SQLite). The token service lives in `internal/session`.
 
 
-## Startup reconciliation
+## Cleanup
 
-On daemon restart, all sessions in `active` or `disconnected` status are transitioned to `failed` in SQLite, since their backing processes are gone.
+All routine cleanup is driven from `internal/daemon/cleanup.go`; each package only exposes what it can drop.
+
+Before any agent launches, `cleanUpOnStartup` clears what the previous daemon left behind. All sessions in `active` or `disconnected` status are transitioned to `failed` in SQLite, since their backing processes are gone, old npm and binary agent installs are removed, and records of deleted worktrees are forgotten.
+
+While running, `startCleanup` calls each owner's `Sweep` every 30 seconds: disconnected sessions past their grace period, attach tokens, pairing challenges and credentials, rate-limit buckets and lockouts, proof nonces, and stopped runtime records. Size caps on those maps are still enforced by their owners on insert.
 
 ## Background service
 

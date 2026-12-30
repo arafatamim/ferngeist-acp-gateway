@@ -227,8 +227,10 @@ func TestExitSaysWhenTheAgentWasKilledForMemory(t *testing.T) {
 			supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
 			supervisor.cgroup = acquire.Cgroup(t.TempDir())
 			agent := mockAgent()
-			agent.Launch = catalog.LaunchConfig{Mode: "external", Command: "sh",
-				Args: []string{"-c", tc.script, filepath.Join(string(supervisor.cgroup), "memory.events")}}
+			agent.Launch = catalog.LaunchConfig{
+				Mode: "external", Command: "sh",
+				Args: []string{"-c", tc.script, filepath.Join(string(supervisor.cgroup), "memory.events")},
+			}
 			proc, err := supervisor.Launch(agent, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -694,6 +696,8 @@ func TestStoppedRuntimeIsPrunedAfterRetentionWindow(t *testing.T) {
 	supervisor.runtimes[runtimeInfo.ID] = runtimeInfo
 	supervisor.logs[runtimeInfo.ID] = []LogEntry{{Timestamp: now, Stream: "gateway", Message: "stopped"}}
 
+	supervisor.Sweep()
+
 	if got := len(supervisor.List()); got != 0 {
 		t.Fatalf("len(List()) = %d, want 0 after retention pruning", got)
 	}
@@ -722,6 +726,7 @@ func TestFailedRuntimesPrunedAfterRetention(t *testing.T) {
 	seed("rt-fresh-failed", StatusFailed, now, time.Time{})
 	seed("rt-old-stopped", StatusStopped, time.Time{}, now.Add(-time.Hour))
 
+	supervisor.Sweep()
 	got := supervisor.List()
 	if len(got) != 1 || got[0].ID != "rt-fresh-failed" {
 		ids := make([]string, 0, len(got))

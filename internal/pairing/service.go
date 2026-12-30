@@ -674,6 +674,14 @@ func (s *Service) RevokeDevice(deviceID string) (Credential, error) {
 	return credential, nil
 }
 
+// Sweep expires challenges and reaps expired credentials. Reads prune too,
+// because their answers depend on it; this covers an idle gateway.
+func (s *Service) Sweep() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneExpiredLocked(s.now().UTC())
+}
+
 func (s *Service) pruneExpiredLocked(now time.Time) {
 	for id, record := range s.challenges {
 		switch record.state {

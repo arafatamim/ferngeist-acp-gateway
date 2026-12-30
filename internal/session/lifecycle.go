@@ -883,30 +883,11 @@ func (rs *RuntimeSession) LogInbound(sessionID string, payload string) {
 	rs.inbound.send(inboundDiagnostic{SessionID: sessionID, Seq: seq, Payload: payload})
 }
 
-// reaperLoop periodically scans for sessions that have been disconnected longer
-// than MaxDisconnected and closes them. Uses a single ticker goroutine instead
-// of per-session time.AfterFunc timers, consistent with the supervisor's prune pattern.
-func (rs *RuntimeSession) reaperLoop(ctx context.Context) {
-	interval := rs.cfg.ReaperInterval
-	if interval <= 0 {
-		interval = defaultReaperInterval
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	maxDisc := rs.cfg.MaxDisconnected
-	if maxDisc <= 0 {
-		maxDisc = defaultMaxDisconnected
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			rs.reapExpired(maxDisc)
-		}
-	}
+// Sweep closes sessions disconnected past MaxDisconnected and drops expired
+// attach tokens. The daemon calls it periodically.
+func (rs *RuntimeSession) Sweep() {
+	rs.reapExpired(rs.cfg.MaxDisconnected)
+	rs.tokenSvc.Sweep()
 }
 
 func (rs *RuntimeSession) reapExpired(maxDisc time.Duration) {
@@ -959,14 +940,14 @@ func (rs *RuntimeSession) reapExpired(maxDisc time.Duration) {
 	}
 }
 
-// Shutdown stops the reaper and every agent process, then the inbound
+// Shutdown stops every agent process, then the inbound
 // diagnostic writer. Unlike Close it sends no session/close and keeps the
 // session records: the agents are only stopped because the daemon is, and
 // startup reconciliation marks the records failed. Processes stop in parallel
 // under one deadline so a service manager's stop timeout is never exceeded.
 func (rs *RuntimeSession) Shutdown() {
-	if rs.cancelReaper != nil {
-		rs.cancelReaper()
+	if rs.cancelFeed != nil {
+		rs.cancelFeed()
 	}
 	rs.mu.Lock()
 	rs.closed = true

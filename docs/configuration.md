@@ -134,6 +134,12 @@ bun, and it answers `initialize` in ~110–200 ms instead of 0.4–1.4 s.
 - Unlike `npm exec`, a direct launch does not put the package's
   `node_modules/.bin` on `PATH` or set `npm_*` variables.
 
+## Binary agents
+
+Registry agents shipped as binaries are downloaded into
+`<managed bin dir>/<agent id>/`. On startup the daemon removes versions older
+than the last one used, and any interrupted download.
+
 ## Notes
 
 - `daemon install` registers the extracted binary as a background service.

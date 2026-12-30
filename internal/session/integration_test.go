@@ -11,7 +11,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -243,52 +242,5 @@ func TestIntegration_ProcessExitReclaims(t *testing.T) {
 	// A fresh session launches a new runtime and succeeds.
 	if _, _, err := rs.Create(ctx, mockAgent(t), "dev_cb", nil); err != nil {
 		t.Errorf("expected a fresh Create to succeed, got %v", err)
-	}
-}
-
-// TestIntegration_ReaperExpiresDisconnectedSessions verifies that the reaper
-// goroutine closes and deletes sessions that have exceeded the MaxDisconnected
-// grace period. This test is skipped in short mode or CI because it relies on
-// real wall-clock timing (100 ms MaxDisconnected, 2 s sleep).
-func TestIntegration_ReaperExpiresDisconnectedSessions(t *testing.T) {
-	if testing.Short() || os.Getenv("CI") != "" {
-		t.Skip("skipping reaper test in short/CI mode")
-	}
-
-	dbPath := filepath.Join(t.TempDir(), "reaper_test.db")
-	store, err := storage.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer store.Close()
-
-	ctx := context.Background()
-	logger := slog.Default()
-	tokenSvc := NewTokenService(slog.New(slog.NewTextHandler(io.Discard, nil)))
-
-	cfg := Config{
-		MaxDisconnected: 100 * time.Millisecond,
-		MaxPerDevice:    5,
-	}
-
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, cfg)
-	defer rs.Shutdown()
-
-	sess, _, err := rs.Create(ctx, mockAgent(t), "dev_reaper", nil)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	if err := rs.DetachClient(sess.ID, 0); err != nil {
-		t.Fatalf("DetachClient: %v", err)
-	}
-
-	time.Sleep(2 * time.Second)
-
-	rec, err := store.GetSession(ctx, sess.ID)
-	if err != nil {
-		t.Log("session was reaped (deleted from store)")
-	} else {
-		t.Logf("session still in store with status %s — reaper interval may be too long", rec.Status)
 	}
 }

@@ -92,7 +92,7 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 
 	registryClient := acpregistry.New(cfg.RegistryURL, 6*time.Hour)
 	defer registryClient.Close()
-	catalogSvc, runtimeSvc := newAgentRuntime(cfg, logger, store, registryClient)
+	catalogSvc, runtimeSvc := newAgentRuntime(ctx, cfg, logger, store, registryClient)
 	// Pre-boot the next process of each agent in use, so a connect skips the
 	// agent's startup (see runtime.spareIdleTTL for how long one idles).
 	runtimeSvc.EnableSpares()
@@ -150,8 +150,8 @@ func serve(ctx context.Context, server *api.Server, access *remote.Access, sessi
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		shutdownErr = fmt.Errorf("graceful shutdown failed: %w", err)
 	}
-	// Shutdown can finish before ListenAndServe's startup pruning does. Join
-	// it before dependent services and Run's database and logger are closed.
+	// Shutdown can return before ListenAndServe does. Join it before dependent
+	// services and Run's database and logger are closed.
 	if errCh != nil {
 		<-errCh
 	}
@@ -334,18 +334,10 @@ func prepareState(ctx context.Context, store *storage.SQLiteStore, logger *slog.
 	}
 	cfg.GatewayID = gatewayID
 
-	// Reconcile sessions orphaned by a previous shutdown.
-	// Any session that was active or disconnected at shutdown is now stale
-	// since its backing process no longer exists.
-	if err := store.ReconcileSessionsOnStartup(ctx); err != nil {
-		logger.Warn("failed to reconcile stale sessions on startup", slog.String("error", err.Error()))
-	}
-
 	return ApplyPersistedSettings(logger, store, cfg), nil
-
 }
 
-func newAgentRuntime(cfg config.Config, logger *slog.Logger, store *storage.SQLiteStore, registryClient *acpregistry.Client) (*catalog.Service, *gatewayruntime.Supervisor) {
+func newAgentRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, store *storage.SQLiteStore, registryClient *acpregistry.Client) (*catalog.Service, *gatewayruntime.Supervisor) {
 	catalogSvc := catalog.New(".", registryClient)
 	catalogSvc.SetNpmResolver(catalog.ResolveNpmBinaryNames)
 	// Custom agents live in SQLite; the catalog pulls them on every refresh so
@@ -353,7 +345,7 @@ func newAgentRuntime(cfg config.Config, logger *slog.Logger, store *storage.SQLi
 	catalogSvc.SetCustomProvider(customAgentProvider(store, logger))
 	installer := acquire.New(logger, cfg.ManagedBinDir, store)
 	installer.SetJSRuntime(cfg.JSRuntime)
-	installer.PruneNpm() // before any agent launches from an install dir
+	cleanUpOnStartup(ctx, store, installer, logger)
 	runtimeSvc := gatewayruntime.NewSupervisor(logger, ".", store, installer)
 
 	return catalogSvc, runtimeSvc
@@ -426,6 +418,7 @@ func serveGateway(ctx context.Context, deps api.Deps, store *storage.SQLiteStore
 	defer discoverySvc.Stop()
 	deps.Discovery = discoverySvc
 	server, sessionSvc := composeServer(deps, store)
+	defer startCleanup(ctx, sessionSvc.Sweep, server.Sweep, deps.Pairing.Sweep, deps.Runtime.Sweep)()
 	if cfg.KeepAwake {
 		defer startKeepAwake(ctx, sessionSvc, logger)()
 	}
@@ -440,7 +433,8 @@ func serveGateway(ctx context.Context, deps api.Deps, store *storage.SQLiteStore
 			access.Start(ctx, server.SetPublicURL)
 		}
 	}
-	logger.Info("starting gateway daemon",
+	logger.Info(
+		"starting gateway daemon",
 		slog.String("listen_addr", cfg.ListenAddr),
 		slog.String("admin_listen_addr", cfg.AdminListenAddr),
 		slog.Bool("lan_enabled", cfg.EnableLAN),

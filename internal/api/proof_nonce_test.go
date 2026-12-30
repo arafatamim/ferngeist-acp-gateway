@@ -20,7 +20,8 @@ func TestProofNonceFloodStallsOnlyTheFloodingDevice(t *testing.T) {
 			t.Fatalf("flooder nonce %d refused below its cap", i)
 		}
 	}
-	later := t0.Add(61 * time.Second) // past a sweep
+	later := t0.Add(61 * time.Second)
+	tracker.sweep(later)
 	if _, full := tracker.use("flooder", "one-more", later); !full {
 		t.Fatal("flooder past its cap was not refused")
 	}

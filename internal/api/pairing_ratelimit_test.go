@@ -29,9 +29,10 @@ func TestStaleIPBucketsAreSwept(t *testing.T) {
 	if got := len(l.ipStartBuckets); got != 1 {
 		t.Fatalf("len(ipStartBuckets) = %d, want 1", got)
 	}
-	// Idle far past the full-refill window (2 tokens x 1s) and the sweep
-	// interval: the stale entry must be gone after the next request.
+	// Idle far past the full-refill window (2 tokens x 1s): a sweep must drop
+	// the stale entry.
 	later := t0.Add(2 * time.Minute)
+	l.sweep(later)
 	if !l.allow("10.0.0.2", true, later) {
 		t.Fatal("second allow = false, want true")
 	}
@@ -48,11 +49,31 @@ func TestStaleCompleteBucketsAreSwept(t *testing.T) {
 		t.Fatal("first allow = false, want true")
 	}
 	later := t0.Add(2 * time.Minute)
+	l.sweep(later)
 	if !l.allow("10.0.0.2", false, later) {
 		t.Fatal("second allow = false, want true")
 	}
 	if got := len(l.ipDoneBuckets); got != 1 {
 		t.Fatalf("len(ipDoneBuckets) = %d after sweep, want 1 (stale entry evicted)", got)
+	}
+}
+
+// A lockout that ran out is dropped; a key still counting failures is not, or
+// sweeping would reset an attacker's count.
+func TestPairingAttemptSweepKeepsCountingKeys(t *testing.T) {
+	tracker := newPairingAttemptTracker(config.Config{PairingMaxAttempts: 2, PairingLockoutWindow: time.Minute})
+	t0 := time.Now().UTC()
+	tracker.recordFailure("locked", "", t0)
+	tracker.recordFailure("locked", "", t0)
+	tracker.recordFailure("counting", "", t0)
+
+	tracker.sweep(t0.Add(2 * time.Minute))
+
+	if _, ok := tracker.ipAttempts["locked"]; ok {
+		t.Error("expired lockout survived the sweep")
+	}
+	if _, ok := tracker.ipAttempts["counting"]; !ok {
+		t.Error("failure count was swept")
 	}
 }
 

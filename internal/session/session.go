@@ -37,7 +37,6 @@ const (
 	StatusFailed       = "failed"
 
 	defaultMaxDisconnected  = 15 * time.Minute
-	defaultReaperInterval   = 30 * time.Second
 	defaultProgressInterval = 15 * time.Second
 
 	// closeWriteTimeout bounds how long Close waits for the agent to accept the
@@ -86,12 +85,10 @@ type Harness struct {
 
 // Config holds session-level tunables from the daemon configuration.
 type Config struct {
-	// MaxDisconnected is how long a disconnected session survives before the reaper closes it.
+	// MaxDisconnected is how long a disconnected session survives before Sweep closes it.
 	MaxDisconnected time.Duration
 	// MaxPerDevice limits the number of concurrent sessions a single device can hold.
 	MaxPerDevice int
-	// ReaperInterval is how often the reaper scans for expired disconnected sessions.
-	ReaperInterval time.Duration
 	// ProgressInterval is the minimum seconds between live progress push
 	// notifications while the agent is mid-turn. 0 means use the default.
 	ProgressInterval time.Duration
@@ -159,7 +156,7 @@ type RuntimeSession struct {
 	// owned here because this layer owns every mutation it reports.
 	feed *turns.Feed
 
-	cancelReaper context.CancelFunc // shuts down the reaper goroutine on Close
+	cancelFeed context.CancelFunc // stops the turn feed on Shutdown
 }
 
 // Session is a single resilient agent session. It owns its agent process
@@ -216,19 +213,14 @@ func NewRuntimeSession(logger *slog.Logger, store *storage.SQLiteStore, runtimeS
 	if cfg.MaxDisconnected <= 0 {
 		rs.cfg.MaxDisconnected = defaultMaxDisconnected
 	}
-	if cfg.ReaperInterval <= 0 {
-		rs.cfg.ReaperInterval = defaultReaperInterval
-	}
 	if cfg.ProgressInterval <= 0 {
 		rs.cfg.ProgressInterval = defaultProgressInterval
 	}
 	rs.inbound = newInboundWriter(store)
-	// The feed samples this service's snapshot and runs on the reaper's
-	// context, so Shutdown stops it with no stop path of its own.
+	// The feed samples this service's snapshot; Shutdown stops it.
 	rs.feed = turns.NewFeed(rs.TurnSnapshot)
 	ctx, cancel := context.WithCancel(context.Background())
-	rs.cancelReaper = cancel
-	go rs.reaperLoop(ctx)
+	rs.cancelFeed = cancel
 	go rs.feed.Run(ctx)
 	return rs
 }

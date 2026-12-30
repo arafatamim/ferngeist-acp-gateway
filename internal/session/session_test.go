@@ -201,9 +201,6 @@ func setupTest(t *testing.T, overrides Config) (*RuntimeSession, *storage.SQLite
 	if overrides.MaxPerDevice > 0 {
 		cfg.MaxPerDevice = overrides.MaxPerDevice
 	}
-	if overrides.ReaperInterval > 0 {
-		cfg.ReaperInterval = overrides.ReaperInterval
-	}
 
 	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, cfg)
 	return rs, store, mockAgent(t), tokenSvc, ctx
@@ -285,7 +282,7 @@ func TestCreateSessionLimit(t *testing.T) {
 }
 
 func TestCancelledAttachLeavesSessionEligibleForReaping(t *testing.T) {
-	rs, store, agent, _, ctx := setupTest(t, Config{MaxPerDevice: 1, ReaperInterval: time.Hour})
+	rs, store, agent, _, ctx := setupTest(t, Config{MaxPerDevice: 1})
 	defer store.Close()
 	defer rs.Shutdown()
 
@@ -1339,35 +1336,6 @@ func TestWriteSessionCloseSkipsClientObservation(t *testing.T) {
 	}
 }
 
-// --- Reaper ---
-
-func TestReaperLoopShutdown(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "reaper_shutdown_test.db")
-	store, err := storage.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer store.Close()
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	tokenSvc := NewTokenService(logger)
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, Config{})
-
-	if rs.cancelReaper == nil {
-		t.Fatal("expected cancelReaper to be non-nil after NewRuntimeSession")
-	}
-
-	rs.Shutdown()
-
-	rs.mu.Lock()
-	if len(rs.sessions) != 0 {
-		t.Errorf("expected 0 sessions after shutdown, got %d", len(rs.sessions))
-	}
-	rs.mu.Unlock()
-
-	rs.reapExpired(0)
-}
-
 func TestListByDeviceStoreError(t *testing.T) {
 	rs, store, _, _, ctx := setupTest(t, Config{})
 	defer rs.Shutdown()
@@ -1724,69 +1692,7 @@ func TestAttachClientInMemoryStatusFailed(t *testing.T) {
 	}
 }
 
-func TestReaperLoopDefensiveDefaults(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "reaper_def_test.db")
-	store, err := storage.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	defer store.Close()
-
-	rs := &RuntimeSession{
-		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		store:    store,
-		tokenSvc: NewTokenService(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		cfg:      Config{},
-		sessions: make(map[string]*Session),
-		inbound:  newInboundWriter(store),
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		rs.reaperLoop(ctx)
-		close(done)
-	}()
-
-	time.Sleep(10 * time.Millisecond)
-	cancel()
-
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("reaper loop did not exit within timeout after cancel")
-	}
-	rs.inbound.stop()
-}
-
-func TestReaperLoopTickerFires(t *testing.T) {
-	rs, store, agent, _, ctx := setupTest(t, Config{ReaperInterval: time.Millisecond, MaxDisconnected: time.Millisecond})
-	defer rs.Shutdown()
-	defer store.Close()
-
-	sess, _, err := rs.Create(ctx, agent, "dev-reap-tick", nil)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	if err := rs.DetachClient(sess.ID, 0); err != nil {
-		t.Fatalf("DetachClient: %v", err)
-	}
-
-	// Poll for the reaper to fire rather than asserting after one fixed sleep:
-	// the reap pipeline (tick → stop → release → delete) takes a variable amount
-	// of time, and under -race or a loaded CI box a single 5ms wait flakes.
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		_, err = rs.GetSessionStatus(sess.ID)
-		if err == ErrSessionNotFound {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("expected session to be reaped (ErrSessionNotFound), got %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
+// --- Reaper ---
 
 func TestReapExpiredSkipsActive(t *testing.T) {
 	rs, store, agent, _, ctx := setupTest(t, Config{})
@@ -1934,7 +1840,8 @@ func TestReapExpiredBoundsSilentRunningTurn(t *testing.T) {
 			}
 			// A prompt the agent has not answered: the turn runs on, silently.
 			sess.pump.reqIDs.outbound(0, parseClientFrame([]byte(
-				`{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"acp-1"}}`)))
+				`{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"acp-1"}}`,
+			)))
 			past := time.Now().UTC().Add(-tc.silent)
 			sess.DisconnectedAt = &past
 
@@ -2715,7 +2622,8 @@ func TestTurnFeedNarrowsAttentionWhenTheRequestCapEvictsOne(t *testing.T) {
 	// Fill the request list to the cap; the permission request is oldest.
 	for i := 0; i < maxPendingAgentRequests-1; i++ {
 		sess.pump.handleStdoutLine(fmt.Sprintf(
-			`{"jsonrpc":"2.0","id":%d,"method":"fs/read_text_file","params":{"sessionId":"ses_a","path":"/tmp/x"}}`, 1000+i))
+			`{"jsonrpc":"2.0","id":%d,"method":"fs/read_text_file","params":{"sessionId":"ses_a","path":"/tmp/x"}}`, 1000+i,
+		))
 	}
 	sess.pump.handleStdoutLine(`{"jsonrpc":"2.0","id":9999,"method":"fs/read_text_file","params":{"sessionId":"ses_a","path":"/tmp/y"}}`)
 
