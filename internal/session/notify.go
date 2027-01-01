@@ -135,7 +135,7 @@ func (p *StdioPump) notifyFrame(f *frame) {
 		p.endProgress(acpID)
 		// The user cancelled this turn themselves; telling them it ended is noise.
 		if probe.Result.StopReason != acp.StopReasonCancelled {
-			p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryTurnComplete, Title: "Turn Complete", Body: p.turnCompleteBody(f)})
+			p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryTurnComplete, Title: p.pushTitle(acpID, "finished"), Body: p.turnCompleteBody(f)})
 		}
 	case probe.Method == "session/request_permission":
 		p.onPushNotification(PushEvent{SessionID: p.sessionID, AcpSessionID: acpID, Category: push.CategoryPermissionRequest, Title: "Permission Required", Body: p.AgentName("Your agent") + " needs approval to run a tool."})
@@ -166,7 +166,17 @@ func (p *StdioPump) notifyFrame(f *frame) {
 	}
 }
 
-// turnCompleteBody is the "Turn Complete" push text: the agent's own summary of
+// pushTitle names the chat in a push: the chat title with the agent name
+// appended when the agent set one, else e.g. "Claude Code working".
+func (p *StdioPump) pushTitle(acpID, fallback string) string {
+	agent := p.AgentName("Agent")
+	if title := p.acp.title(acpID); title != "" {
+		return title + " (" + agent + ")"
+	}
+	return agent + " " + fallback
+}
+
+// turnCompleteBody is the turn-complete push text: the agent's own summary of
 // a turn it ended normally (a refusal or a token limit must not look like
 // success), else the turn's length, e.g. "Claude finished in 4m", once it ran
 // at least 10s. Shorter turns keep the plain body — "finished in 3s" is noise.
@@ -274,11 +284,6 @@ func (p *StdioPump) setPlanStep(acpID, step string, plan push.PlanPosition) {
 	st.step, st.plan = step, plan
 }
 
-// workingTitle is the progress push title, e.g. "Claude Code working".
-func (p *StdioPump) workingTitle() string {
-	return p.AgentName("Agent") + " working"
-}
-
 // maybeNotifyProgress pushes when a tool call starts running: the call's generic
 // verb, e.g. "Reading a file", the way the app's tool group summary names running
 // calls, after the agent's current plan step when it has one.
@@ -335,7 +340,7 @@ func (p *StdioPump) sendProgressLocked(acpID string, st *progressState, verb str
 		SessionID:    p.sessionID,
 		AcpSessionID: acpID,
 		Category:     push.CategoryProgress,
-		Title:        p.workingTitle(),
+		Title:        p.pushTitle(acpID, "working"),
 		Body:         body,
 		Plan:         st.plan,
 	}
@@ -347,7 +352,8 @@ func (p *StdioPump) sendProgressLocked(acpID string, st *progressState, verb str
 }
 
 // endProgress drops a session's plan step and throttled progress at turn end: a
-// push landing after "Turn Complete" would claim the agent is still working.
+// push landing after the turn-complete push would claim the agent is still
+// working.
 func (p *StdioPump) endProgress(acpID string) {
 	p.progressMu.Lock()
 	defer p.progressMu.Unlock()

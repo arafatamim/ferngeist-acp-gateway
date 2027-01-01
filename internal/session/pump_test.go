@@ -154,14 +154,22 @@ func TestMaybeNotifyProgressSendsLatestWhenWindowEnds(t *testing.T) {
 	})
 }
 
-func TestWorkingTitleUsesAgentInfo(t *testing.T) {
+func TestPushTitleUsesAgentInfoOrChatTitle(t *testing.T) {
 	p := newRecoveryPump()
-	if got := p.workingTitle(); got != "Agent working" {
+	if got := p.pushTitle("s", "working"); got != "Agent working" {
 		t.Errorf("before initialize = %q", got)
 	}
 	feedInitialize(p, `{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":1,"agentInfo":{"name":"claude-code-acp","title":"Claude Code","version":"1"}}}`)
-	if got := p.workingTitle(); got != "Claude Code working" {
+	if got := p.pushTitle("s", "working"); got != "Claude Code working" {
 		t.Errorf("after initialize = %q", got)
+	}
+	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"session_info_update","title":"Fix login"}}}`
+	p.acp.observeTitle(probeOf(t, line), []byte(line))
+	if got := p.pushTitle("s", "working"); got != "Fix login (Claude Code)" {
+		t.Errorf("with chat title = %q, want Fix login (Claude Code)", got)
+	}
+	if got := p.pushTitle("other", "working"); got != "Claude Code working" {
+		t.Errorf("other chat = %q, want agent working title", got)
 	}
 }
 

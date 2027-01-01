@@ -1551,7 +1551,7 @@ service reports gone (`404`/`410`) is deleted.
 
 | key         | meaning                                                              |
 |-------------|---------------------------------------------------------------------|
-| `title`     | notification title                                                  |
+| `title`     | notification title; for `turn_complete` and `progress`, the chat's latest ACP title (`session_info_update`) with the agent name appended when the agent set one, otherwise `<agent> finished` / `<agent> working` |
 | `body`      | notification body; for `turn_complete`, the agent's own summary of the turn when it wrote one, and for `progress`, its current plan step when it has one (see below) |
 | `category`  | event kind — `turn_complete`, `permission_request`, `agent_error`, `agent_crash`, `progress`, `gateway_url`, or `gateway_update` |
 | `serverId`  | the gateway's `gatewayId` (from pairing); deep-links with `sessionId` |
@@ -1565,6 +1565,13 @@ channel from `category`, suppresses one for the chat already on screen, and
 deep-links a tap only when it has **both** `serverId` and `sessionId`.
 `permission_request` also covers an agent asking for input (ACP
 `elicitation/create`).
+
+**Push titles.** A `turn_complete` or `progress` push is titled with the chat's
+latest ACP `session_info_update` title and the agent name in parentheses, e.g.
+`Fix login (Claude Code)`. Until the agent sets one, or after it clears it,
+`turn_complete` uses `<agent> finished` and `progress` uses `<agent> working`
+(e.g. `Claude Code finished`). Titles follow the same instruction-block
+stripping as chat titles.
 
 **Turn summaries.** The gateway asks each agent to end every turn with a
 one-sentence `<ferngeist-summary>` block. When the agent advertises

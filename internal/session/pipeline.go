@@ -152,6 +152,7 @@ func (p *StdioPump) observeACPState(f *frame) {
 		p.proc.Ready()
 	}
 	p.acp.observeSessionID(f.probe)
+	p.acp.observeTitle(f.probe, f.raw)
 	p.acp.bindPendingCwd(f.probe)
 	replacement, handled := p.observeTurn(f.probe, f.origin, f.isReply)
 	if !handled {

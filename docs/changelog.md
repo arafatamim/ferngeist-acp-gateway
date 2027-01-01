@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] `turn_complete` and `progress` pushes are titled with the chat's
+  latest ACP `session_info_update` title plus the agent name, per chat, once the
+  agent has set one (e.g. `Fix login (Claude Code)`). Before that and after the
+  agent clears it, they fall back to `<agent> finished` and `<agent> working`
+  instead of `Turn Complete`. Clients need no change. (2027-01-01)
+
 - [additive] A `session/load` carrying `_meta["ferngeist/tail"]` lets the gateway
   cut a replay a slow link cannot keep up with: `_ferngeist/load_reset` (with the
   number and size of the updates that follow), the newest turns, and a reply whose `_meta["ferngeist/history"]` says where older

@@ -13,11 +13,11 @@ import (
 
 // acpState is everything the gateway remembers about the ACP conversation on one
 // agent process: the agent's initialize response and name, whether the agent
-// accepts session/close, the ACP session id and per-session working directories
-// it has seen, turn state for swallowed-failure detection, and the kinds of the
-// tool calls currently running. One struct, one mutex — every field is small and
-// read on the stdout hot path, so splitting the lock would only add lock
-// ordering to get wrong. The zero value is ready.
+// accepts session/close, the ACP session id, per-session working directories
+// and chat titles it has seen, turn state for swallowed-failure detection, and
+// the kinds of the tool calls currently running. One struct, one mutex — every
+// field is small and read on the stdout hot path, so splitting the lock would
+// only add lock ordering to get wrong. The zero value is ready.
 type acpState struct {
 	mu sync.Mutex
 
@@ -54,6 +54,10 @@ type acpState struct {
 	// ponytail: never pruned, bounded by the sessions one agent process opens.
 	cwdBySession map[string]string
 	pendingCwd   map[string]string
+	// titles maps each ACP session id to the agent's latest chat title, so a
+	// turn-complete push can name the chat instead of using a generic title.
+	// ponytail: never pruned, like cwdBySession.
+	titles map[string]string
 	// held records only sessions accepted by the agent, independently of cwd
 	// observed on inbound requests that the agent may still reject.
 	held map[string]bool
@@ -137,6 +141,50 @@ func (s *acpState) takesSystemPrompt() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.systemPromptSupported
+}
+
+// observeTitle caches the chat title from a session_info_update frame. An
+// update without a title is partial and keeps the previous one; a null or
+// empty title clears it. The summary stage runs before this, so instruction
+// blocks are already stripped from the title.
+func (s *acpState) observeTitle(probe frameProbe, raw []byte) {
+	if probe.Method != "session/update" || probe.Params == nil || probe.Params.Update == nil ||
+		probe.Params.Update.Discriminator != "session_info_update" {
+		return
+	}
+	var msg struct {
+		Params struct {
+			Update struct {
+				Title json.RawMessage `json:"title"`
+			} `json:"update"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(raw, &msg) != nil || len(msg.Params.Update.Title) == 0 {
+		return
+	}
+	title := ""
+	if string(msg.Params.Update.Title) != "null" {
+		if json.Unmarshal(msg.Params.Update.Title, &title) != nil {
+			return
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if title == "" {
+		delete(s.titles, probe.Params.SessionID)
+		return
+	}
+	if s.titles == nil {
+		s.titles = make(map[string]string)
+	}
+	s.titles[probe.Params.SessionID] = title
+}
+
+// title returns the latest chat title observed for one ACP session, or "".
+func (s *acpState) title(acpSessionID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.titles[acpSessionID]
 }
 
 // observeSessionID caches the ACP session id the agent's session/new response
