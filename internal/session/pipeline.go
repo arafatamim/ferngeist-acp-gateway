@@ -257,14 +257,19 @@ func (p *StdioPump) prepareDelivery(f *frame) (replyDelivery, retainedParams, bo
 	}
 	var evict *websocket.Conn
 	p.clientMu.Lock()
+	var pos int64 // where the update is buffered; 0 for any other frame
 	if p.loadRecovery != nil {
 		// Numbered and buffered under clientMu: see LoadRecovery.record.
-		if line := p.loadRecovery.record(f.line, f.probe, f.ok); line != f.line {
+		var line string
+		if line, pos = p.loadRecovery.record(f.line, f.probe, f.ok); line != f.line {
 			f.line, f.out = line, []string{line}
 		}
 	}
 	// Under clientMu: a reply routed for one generation must not reach the next.
 	out := p.reqIDs.reply(p.connGen, f.probe, f.out)
+	if p.loadRecovery != nil {
+		out = p.loadRecovery.finishTail(f, out, p.writerQ)
+	}
 	bound := p.client != nil && p.writerQ != nil
 	// A prompt that finishes while nobody is attached would lose its reply
 	// entirely (reply above already consumed the pending entry), taking the
@@ -295,16 +300,24 @@ func (p *StdioPump) prepareDelivery(f *frame) (replyDelivery, retainedParams, bo
 	p.reqIDs.trackAgentRequest(f.probe, f.line, deliveredGen)
 	delivery := replyDelivery{gen: p.connGen}
 	if bound {
-		delivery.out = p.reqIDs.scopeElicitation(p.connGen, f.probe, out)
-		if !p.presentsLocked(f) {
-			// Queued under the lock that numbered it, so a catch-up replay can
-			// neither repeat it nor overtake it: see answerCatchUp.
-			evict = p.queueLocked(delivery.out)
-			delivery.out = nil
-		}
+		delivery.out, evict = p.queueUnlessPresentedLocked(f, pos, p.reqIDs.scopeElicitation(p.connGen, f.probe, out))
 	}
 	p.clientMu.Unlock()
 	return delivery, params, false, evict
+}
+
+// queueUnlessPresentedLocked queues out for the client, or returns it when a
+// BeforeDelivery chain has to transform it first. Queueing happens under the
+// lock that numbered the update at pos, so a catch-up replay can neither repeat
+// it nor overtake it: see answerCatchUp. Caller holds clientMu.
+func (p *StdioPump) queueUnlessPresentedLocked(f *frame, pos int64, out []string) (rest []string, evict *websocket.Conn) {
+	if p.presentsLocked(f) {
+		return out, nil
+	}
+	if pos > 0 && len(out) == 1 {
+		return nil, p.queueFrameLocked(queuedFrame{line: out[0], sid: f.probe.Params.SessionID, pos: pos}, 1)
+	}
+	return nil, p.queueLocked(out)
 }
 
 // restoreLocked completes a reply that restores sessionID (the last of out) for
@@ -348,6 +361,7 @@ type clientParams struct {
 	Prompt    []json.RawMessage `json:"prompt"`
 	Meta      struct {
 		CatchUp  *catchUpRequest `json:"ferngeist/catchUp"`
+		Tail     *tailRequest    `json:"ferngeist/tail"`
 		ClientID string          `json:"ferngeist/clientId"`
 	} `json:"_meta"`
 }
@@ -383,6 +397,7 @@ func (p *StdioPump) prepareOutbound(gen int64, f *clientFrame) []byte {
 	}
 	if p.loadRecovery != nil {
 		p.loadRecovery.OnOutbound(f)
+		p.loadRecovery.beginTail(gen, f)
 	}
 	return payload
 }

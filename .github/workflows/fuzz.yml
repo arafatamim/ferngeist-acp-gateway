@@ -26,6 +26,7 @@ jobs:
           - { package: ./internal/session, target: FuzzPromptsReachTheAgentOnceAndEndOnTheAttachedClient }
           - { package: ./internal/session, target: FuzzPumpSurvivesAnyFrames }
           - { package: ./internal/session, target: FuzzAgentFrameRewritesKeepTheRest }
+          - { package: ./internal/session, target: FuzzTailAndPagesRebuildTheTranscript }
           - { package: ./internal/workspace, target: FuzzResolveWithinRootStaysInRoot }
           - { package: ./internal/api, target: FuzzSanitizeRawQueryRedactsEverySensitiveValue }
           - { package: ./internal/pairing, target: FuzzCredentialLifecycleMatchesModel }

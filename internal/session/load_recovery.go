@@ -39,10 +39,16 @@ type LoadRecovery struct {
 	// ferngeist/seq, so a reattaching client asks only for what it missed.
 	// epoch names this buffer: it dies with the pump, and a seq from another
 	// epoch means nothing here.
-	epoch    string
-	seq      map[string]int64         // acpSessionId -> last assigned seq
-	evicted  map[string]int64         // acpSessionId -> highest seq evicted from history
-	rejected map[string][]cursorRange // cursors that may contain removed prompts
+	epoch        string
+	seq          map[string]int64         // acpSessionId -> last assigned seq
+	evicted      map[string]int64         // acpSessionId -> highest seq evicted from history
+	rejected     map[string][]cursorRange // cursors that may contain removed prompts
+	tails        map[string]*tailLoad     // tail load request id -> load in flight (load_tail.go)
+	tailSessions map[string]bool          // acpSessionIds that may share maxTailHistoryBytes
+	pos          int64                    // last historyFrame.pos assigned, across sessions
+	// Newest evicted session-state update per stateKey, so a tail still carries
+	// the title or commands of a chat that outgrew its buffer.
+	evictedState map[string]map[string]historyFrame // by acpSessionId
 
 	logger *slog.Logger
 }
@@ -64,6 +70,8 @@ type historyFrame struct {
 	seq         int64
 	promptID    string
 	gapBoundary int64
+	kind        string // the update's sessionUpdate discriminator
+	pos         int64  // order of buffering; unlike seq, every frame has one
 }
 
 // newLoadRecovery builds a LoadRecovery bound to the given logger.
@@ -123,6 +131,7 @@ func (r *LoadRecovery) OnFrame(line string, probe frameProbe, ok bool) ([]string
 		return nil, false
 	}
 	delete(r.pendingLoads, key)
+	r.loadEndedLocked(sid, key)
 	// The entry is deleted before building the replacement. If building fails
 	// (only possible on json.Marshal error — effectively impossible with a map
 	// of json.RawMessage), the original error passes through and tracking is
@@ -168,16 +177,17 @@ func (r *LoadRecovery) OnFrame(line string, probe frameProbe, ok bool) ([]string
 }
 
 // record numbers a session/update frame and appends it to its session's replay
-// buffer, evicting the oldest frames once the buffer exceeds
-// maxLoadHistoryBytes, and returns the numbered line to forward. Only
+// buffer, evicting the oldest frames once the buffer exceeds its cap (see
+// overCapLocked), and returns the numbered line to forward with its buffer
+// position, 0 for a frame that is not buffered. Only
 // session/update notifications are buffered; live request/response frames
 // (permission prompts, rpc results) are not, so a reconnecting client never
 // replays a stale, since-resolved request. The pump calls it under clientMu,
 // so a catch-up replay can neither repeat nor reorder this frame's forward.
-func (r *LoadRecovery) record(line string, probe frameProbe, ok bool) string {
+func (r *LoadRecovery) record(line string, probe frameProbe, ok bool) (string, int64) {
 	if !ok ||
 		probe.Method != "session/update" || probe.Params == nil || probe.Params.SessionID == "" {
-		return line
+		return line, 0
 	}
 	sid := probe.Params.SessionID
 	user := probe.Params.Update != nil && probe.Params.Update.Discriminator == "user_message_chunk"
@@ -192,11 +202,14 @@ func (r *LoadRecovery) record(line string, probe frameProbe, ok bool) string {
 		// Not an object update: buffered for re-load, but never numbered, so
 		// the session's seqs stay gap-free.
 		r.appendHistoryLocked(sid, line, user, 0)
-		return line
+		return line, r.pos
 	}
 	r.seq[sid] = seq
 	r.appendHistoryLocked(sid, stamped, user, seq)
-	return stamped
+	if probe.Params.Update != nil {
+		r.history[sid][len(r.history[sid])-1].kind = probe.Params.Update.Discriminator
+	}
+	return stamped, r.pos
 }
 
 // bufferPrompt records a prompt the client sent as the user_message_chunk
@@ -264,8 +277,8 @@ func (r *LoadRecovery) catchUp(sid, epoch string, afterSeq int64) (frames []stri
 	return frames, head, false
 }
 
-// appendHistoryLocked appends one frame, then evicts the oldest past
-// maxLoadHistoryBytes. After an eviction it keeps dropping up to the next user
+// appendHistoryLocked appends one frame, then evicts the oldest past the
+// session's cap. After an eviction it keeps dropping up to the next user
 // message, so a replay never opens partway through a reply. Caller holds mu.
 func (r *LoadRecovery) appendHistoryLocked(sid, line string, user bool, seq int64) {
 	if r.history == nil {
@@ -273,7 +286,8 @@ func (r *LoadRecovery) appendHistoryLocked(sid, line string, user bool, seq int6
 		r.histSize = make(map[string]int)
 		r.userFrames = make(map[string]int)
 	}
-	r.history[sid] = append(r.history[sid], historyFrame{line: line, user: user, seq: seq, gapBoundary: r.seq[sid] + 1})
+	r.pos++
+	r.history[sid] = append(r.history[sid], historyFrame{line: line, user: user, seq: seq, gapBoundary: r.seq[sid] + 1, pos: r.pos})
 	r.histSize[sid] += len(line)
 	if user {
 		r.userFrames[sid]++
@@ -283,7 +297,7 @@ func (r *LoadRecovery) appendHistoryLocked(sid, line string, user bool, seq int6
 	// max(maxLoadHistoryBytes, single-frame-size), which is acceptable because
 	// one frame is the minimum needed for replay.
 	evicted := false
-	for r.histSize[sid] > maxLoadHistoryBytes && len(r.history[sid]) > 1 {
+	for r.overCapLocked(sid) && len(r.history[sid]) > 1 {
 		r.dropOldestLocked(sid)
 		evicted = true
 	}
@@ -307,6 +321,15 @@ func (r *LoadRecovery) dropOldestLocked(sid string) {
 		boundary = dropped.gapBoundary
 	}
 	r.evicted[sid] = max(r.evicted[sid], boundary)
+	if isSessionState(dropped.kind) {
+		if r.evictedState == nil {
+			r.evictedState = make(map[string]map[string]historyFrame)
+		}
+		if r.evictedState[sid] == nil {
+			r.evictedState[sid] = make(map[string]historyFrame)
+		}
+		r.evictedState[sid][stateKey(dropped)] = dropped
+	}
 	if dropped.user {
 		r.userFrames[sid]--
 	}

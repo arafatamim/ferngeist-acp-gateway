@@ -373,7 +373,7 @@ func TestUpdatesAcceptedByFrameParserReceiveSequenceNumbers(t *testing.T) {
 				t.Fatal("frame parser rejected test input")
 			}
 			r := newTestLoadRecovery()
-			stamped := r.record(line, probe, ok)
+			stamped, _ := r.record(line, probe, ok)
 			frames, head, gap := r.catchUp("ses_a", r.epoch, 0)
 			if gap || head != 1 || !slices.Equal(frames, []string{stamped}) || !strings.Contains(stamped, `"ferngeist/seq":1`) || !strings.Contains(stamped, content) {
 				t.Fatalf("numbering changed opaque content or lost update: head=%d gap=%v frame=%q", head, gap, stamped)

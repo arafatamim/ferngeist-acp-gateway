@@ -69,13 +69,20 @@ func writeClientFrame(ctx context.Context, conn *websocket.Conn, frame string) e
 const maxClientQueueBytes = 128 << 20 // 128 MiB
 
 // clientQueue is the per-client outbound frame queue: unbounded in frames,
-// capped in queued bytes. Frames a writer has taken but not yet written are
-// not counted, so worst-case memory is about twice the cap.
+// capped in queued bytes.
 type clientQueue struct {
 	mu     sync.Mutex
-	frames []string
+	frames []queuedFrame
 	bytes  int
 	ready  chan struct{} // capacity 1: wakes the writer when frames are queued
+}
+
+// queuedFrame is one frame waiting for the client. A session/update names its
+// session and buffer position, so a tail load can drop what it supersedes.
+type queuedFrame struct {
+	line string
+	sid  string
+	pos  int64
 }
 
 func newClientQueue() *clientQueue {
@@ -85,14 +92,14 @@ func newClientQueue() *clientQueue {
 // push queues frame. It reports false, queuing nothing, when the frame would
 // take the backlog past maxClientQueueBytes. A lone frame larger than the cap
 // is still accepted into an empty queue so it can never wedge the session.
-func (q *clientQueue) push(frame string) bool {
+func (q *clientQueue) push(frame queuedFrame) bool {
 	q.mu.Lock()
-	if len(q.frames) > 0 && q.bytes+len(frame) > maxClientQueueBytes {
+	if len(q.frames) > 0 && q.bytes+len(frame.line) > maxClientQueueBytes {
 		q.mu.Unlock()
 		return false
 	}
 	q.frames = append(q.frames, frame)
-	q.bytes += len(frame)
+	q.bytes += len(frame.line)
 	q.mu.Unlock()
 	select {
 	case q.ready <- struct{}{}:
@@ -104,11 +111,29 @@ func (q *clientQueue) push(frame string) bool {
 // take removes and returns every queued frame, oldest first.
 func (q *clientQueue) take() []string {
 	q.mu.Lock()
-	frames := q.frames
+	lines := make([]string, len(q.frames))
+	for i, f := range q.frames {
+		lines[i] = f.line
+	}
 	q.frames = nil
 	q.bytes = 0
 	q.mu.Unlock()
-	return frames
+	return lines
+}
+
+// next removes and returns the oldest queued frame. The writer takes one at a
+// time so that whatever is still queued is exactly what has not been sent.
+func (q *clientQueue) next() (string, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.frames) == 0 {
+		return "", false
+	}
+	frame := q.frames[0].line
+	q.frames[0] = queuedFrame{}
+	q.frames = q.frames[1:]
+	q.bytes -= len(frame)
+	return frame, true
 }
 
 // StdioPump moves bytes between one agent process and whichever WebSocket
@@ -384,16 +409,24 @@ func readStdoutFrame(r *bufio.Reader, max int) (frame string, dropped bool, err 
 // connection (if any) must be closed by the caller after releasing clientMu.
 func (p *StdioPump) queueLocked(frames []string) *websocket.Conn {
 	for i, frame := range frames {
-		if p.writerQ.push(frame) {
-			continue
+		if evict := p.queueFrameLocked(queuedFrame{line: frame}, len(frames)-i); evict != nil {
+			return evict
 		}
-		dropped := p.droppedFrames.Add(uint64(len(frames) - i))
-		p.logger.Warn("client backlog exceeds cap; disconnecting client",
-			"runtime_id", p.runtimeID, "session_id", p.sessionID,
-			"cap_bytes", maxClientQueueBytes, "dropped_total", dropped)
-		return p.evictClientLocked()
 	}
 	return nil
+}
+
+// queueFrameLocked is queueLocked for one frame; lost is how many frames the
+// client misses if it does not fit.
+func (p *StdioPump) queueFrameLocked(frame queuedFrame, lost int) *websocket.Conn {
+	if p.writerQ.push(frame) {
+		return nil
+	}
+	dropped := p.droppedFrames.Add(uint64(lost))
+	p.logger.Warn("client backlog exceeds cap; disconnecting client",
+		"runtime_id", p.runtimeID, "session_id", p.sessionID,
+		"cap_bytes", maxClientQueueBytes, "dropped_total", dropped)
+	return p.evictClientLocked()
 }
 
 // evictClientLocked detaches the bound client and stops its writer, returning
@@ -456,7 +489,7 @@ func (p *StdioPump) WriteToAgent(gen int64, payload []byte) error {
 		p.promptWriteMu.Lock()
 		defer p.promptWriteMu.Unlock()
 	}
-	if p.replayInitialize(gen, f) || p.answerCatchUp(gen, f) || p.dropDuplicatePrompt(gen, f) {
+	if p.replayInitialize(gen, f) || p.answerCatchUp(gen, f) || p.answerHistory(gen, f) || p.adoptTail(gen, f) || p.dropDuplicatePrompt(gen, f) {
 		return nil
 	}
 	payload = p.prepareOutbound(gen, f)
@@ -603,7 +636,7 @@ func (p *StdioPump) clientWriterLoop(ctx context.Context, conn *websocket.Conn, 
 			return
 		case <-q.ready:
 		}
-		for _, frame := range q.take() {
+		for frame, ok := q.next(); ok; frame, ok = q.next() {
 			writeCtx, cancel := context.WithTimeout(context.Background(), acpWebSocketWriteTimeout)
 			err := writeClientFrame(writeCtx, conn, frame)
 			cancel()

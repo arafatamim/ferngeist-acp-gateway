@@ -1620,7 +1620,7 @@ next tool call. A tool call that completes or fails does not push.
   - WebSocket endpoint for ACP traffic.
   - Pass `?sessionId=<id>&attachToken=<token>` as query params. The session ID and initial attach token are obtained from `POST /v1/agents/{id}/connect`. For reconnects, a fresh attach token is obtained from `POST /v1/sessions/{id}/resume`.
   - The client can check the authenticated connection with `{"jsonrpc":"2.0","id":42,"method":"_ferngeist/ping","params":{}}`. The gateway replies locally with `{"jsonrpc":"2.0","id":42,"result":{}}`, preserving the numeric or string id. It consumes notifications without replying. Probes never reach agent stdin or session history and say nothing about agent readiness.
-  - On reconnect, the client is responsible for calling the ACP `session/load` method for context restoration. If the agent rejects that load as already loaded (common when the agent process still holds the session), the gateway takes the restore over itself — see the `_ferngeist/resumed` signal below — substituting the `session/update` frames it buffered since taking over the session and answering the `session/load` itself, so the client still receives the transcript instead of hanging. Only `session/update` notifications are buffered — never live requests such as permission prompts — and the buffer is bounded (8 MiB per session), trimmed from the oldest end to a turn boundary.
+  - On reconnect, the client is responsible for calling the ACP `session/load` method for context restoration. If the agent rejects that load as already loaded (common when the agent process still holds the session), the gateway takes the restore over itself — see the `_ferngeist/resumed` signal below — substituting the `session/update` frames it buffered since taking over the session and answering the `session/load` itself, so the client still receives the transcript instead of hanging. Only `session/update` notifications are buffered — never live requests such as permission prompts — and the buffer is bounded (8 MiB per session, more after a [tail load](#acp-bridge)), trimmed from the oldest end to a turn boundary.
   - When the gateway restores a session itself, it says so before sending any of the replay. The first frame the client receives is an ACP extension notification:
     ```json
     {"jsonrpc":"2.0","method":"_ferngeist/resumed","params":{"sessionId":"ses_abc","replayedFrames":42}}
@@ -1656,8 +1656,9 @@ next tool call. A tool call that completes or fails does not push.
     `headSeq` is the session's latest number. `turnActive` reports a prompt
     still awaiting its reply, which `turnStartedAt` says when the gateway
     received, in UTC. `gap: true` means no updates were replayed because the buffer
-    cannot fill the gap (another epoch, updates already evicted past the 8 MiB
-    cap, an update after the cursor that could not be numbered, a cursor that may contain a
+    cannot fill the gap (another epoch, updates already evicted past the buffer's
+    cap, an `afterSeq` from before a tail load replaced the buffered history, an
+    update after the cursor that could not be numbered, a cursor that may contain a
     rejected prompt removed from replay, or an `afterSeq` past `headSeq`);
     the client then sends `session/load`. A gap reply does not consume a kept
     turn result or redeliver unanswered agent requests; those wait for the load.
@@ -1666,6 +1667,58 @@ next tool call. A tool call that completes or fails does not push.
     merely by sending a request with a cwd.
     A resume for a session the runtime does not hold goes to the agent; its
     reply is stamped like any load reply below, with `gap: true`.
+  - **Tail loading.** A `session/load` whose `params._meta` carries
+    `"ferngeist/tail": {"turns": 20}` lets the gateway cut a long replay short
+    on a slow link. The replay streams as usual. If, when the agent answers the
+    load, the updates not yet sent outweigh the newest `turns` turns (at most
+    1 MiB, but always one whole turn, however large; `turns` of 0 or less means
+    20), the gateway drops them and sends instead:
+    1. ```json
+       {"jsonrpc":"2.0","method":"_ferngeist/load_reset","params":{"sessionId":"ses_abc"}}
+       ```
+       The client discards every update this load has sent.
+    2. The latest earlier `available_commands_update`, `current_mode_update`,
+       `config_option_update`, `usage_update`, `plan` and `session_info_update`,
+       and the latest `session_info_update` with a title if that is another one.
+    3. The newest turns. A turn starts at the first chunk of a user message.
+    4. The load reply, with the paging position in its `result._meta`, next to
+       `ferngeist/catchUp`:
+       ```json
+       {"ferngeist/history":{"before":812,"hasMore":true}}
+       ```
+    A reply without `ferngeist/history` means the client has the full history: the
+    replay was not cut, the agent answered before replaying, or the gateway is
+    older. When the gateway restores the session itself, `_ferngeist/resumed` takes
+    the place of the reset and `replayedFrames` counts only what it sends.
+    A failed load is never cut.
+
+    A tail load sent again while the first is unanswered does not reach the agent
+    a second time. The repeat takes over the one in flight if nothing but
+    `ferngeist/tail` differs in its params and the first was not cancelled.
+    Updates received before its reply are part of the same replay. Because they
+    can lack its beginning, a successful replay is always followed by a reset and
+    the newest turns, whatever their size. So is one that overlapped another load
+    of the session, such as a cancelled load the agent finished anyway. A takeover
+    that ends in an error, without any update, or in `_ferngeist/resumed` carries
+    no reset. A repeat on the same connection answers the first request with error
+    `-32800`; one from a connection that has been superseded is dropped.
+
+    The client reads older turns with `_ferngeist/history`, answered by the
+    gateway. `epoch` is the one in the load reply's `ferngeist/catchUp`:
+    ```json
+    {"jsonrpc":"2.0","id":6,"method":"_ferngeist/history","params":{"sessionId":"ses_abc","epoch":"string","before":812,"turns":20}}
+    {"jsonrpc":"2.0","id":6,"result":{"updates":[{"sessionId":"ses_abc","update":{"sessionUpdate":"user_message_chunk"}}],"before":640,"hasMore":true,"gap":false}}
+    ```
+    `updates` holds `session/update` params, oldest first, that directly precede
+    `before`; pass the returned `before` for the next page. A page holds at most
+    `turns` turns and about 1 MiB, or a single larger update, so a long turn is
+    split over several: a message's chunks, or a tool call and its later updates,
+    can fall on different pages. A page can repeat a state update already sent in
+    step 2. `gap: true` (with no updates) means the buffer no longer holds them: the session was loaded again,
+    the agent process changed, the history outgrew the buffer, or another load of
+    the session overlapped this one. The client then sends `session/load` without
+    `ferngeist/tail`. Each session keeps up to 8 MiB; sessions loaded with a tail
+    may keep more while all sessions of the agent process stay within 64 MiB.
   - **Turn state on load and resume replies.** Every successful
     `session/load` or `session/resume` reply the gateway delivers to the
     connection that asked, whether forwarded from the agent or recovered, has

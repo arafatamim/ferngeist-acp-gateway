@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [additive] A `session/load` carrying `_meta["ferngeist/tail"]` lets the gateway
+  cut a replay a slow link cannot keep up with: `_ferngeist/load_reset`, the
+  newest turns, and a reply whose `_meta["ferngeist/history"]` says where older
+  ones start. `_ferngeist/history` pages them. Loads without the key are
+  unchanged. See [ACP bridge](api.md#acp-bridge). (2027-01-01)
+
 - [additive] `connect` (and the endpoints that launch like it) answers `503` with
   `code: "out_of_memory"` when the host lacks the memory to install an npm agent,
   instead of launching through `npm exec`, which needs as much. An agent the host

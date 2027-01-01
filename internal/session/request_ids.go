@@ -90,6 +90,8 @@ type pendingRequest struct {
 	requestParams []byte
 	paramsRelease func()
 	paramsDropped bool
+	// The client sent a $/cancel_request for it.
+	cancelled bool
 }
 
 func ownerKey(gen int64, clientID json.RawMessage) string {
@@ -162,6 +164,10 @@ func (r *requestIDs) retargetCancel(gen int64, f *clientFrame) bool {
 	}
 	r.mu.Lock()
 	agentID, ok := r.byOwner[ownerKey(gen, f.Params.RequestID)]
+	if origin, pending := r.pending[agentID]; ok && pending {
+		origin.cancelled = true
+		r.pending[agentID] = origin
+	}
 	r.mu.Unlock()
 	if !ok {
 		return false
@@ -545,6 +551,23 @@ func (r *requestIDs) reply(currentGen int64, probe frameProbe, frames []string) 
 		frames[last] = withTurnDuration(frames[last], time.Since(origin.startedAt))
 	}
 	return frames
+}
+
+// adopt hands a pending request to gen, which asked for the same thing under
+// clientID, so its reply goes there. It returns the request as it was; ok is
+// false when it was answered already or is being cancelled.
+func (r *requestIDs) adopt(agentID string, gen int64, clientID json.RawMessage) (was pendingRequest, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	was, ok = r.pending[agentID]
+	if !ok || was.cancelled {
+		return was, false
+	}
+	now := was
+	now.gen, now.clientID, now.owner = gen, clientID, ownerKey(gen, clientID)
+	delete(r.byOwner, was.owner)
+	r.pending[agentID], r.byOwner[now.owner] = now, agentID
+	return was, true
 }
 
 // withTurnDuration adds _meta.ferngeist.durationMs to a prompt's result: how long
