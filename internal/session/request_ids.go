@@ -198,6 +198,13 @@ func (r *requestIDs) peek(probe frameProbe) (origin pendingRequest, ok bool) {
 	return origin, ok
 }
 
+// cancelled reports whether the client cancelled the pending request agentID.
+func (r *requestIDs) cancelled(agentID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pending[agentID].cancelled
+}
+
 // trackAgentRequest remembers a request the agent sent so it can be re-sent if
 // the client was away or left without answering. deliveredGen is the connection
 // generation it was just written to, or 0 when no client was attached. Frames

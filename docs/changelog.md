@@ -44,8 +44,8 @@ against the code.
 ## Unreleased
 
 - [additive] A `session/load` carrying `_meta["ferngeist/tail"]` lets the gateway
-  cut a replay a slow link cannot keep up with: `_ferngeist/load_reset`, the
-  newest turns, and a reply whose `_meta["ferngeist/history"]` says where older
+  cut a replay a slow link cannot keep up with: `_ferngeist/load_reset` (with the
+  number and size of the updates that follow), the newest turns, and a reply whose `_meta["ferngeist/history"]` says where older
   ones start. `_ferngeist/history` pages them. Loads without the key are
   unchanged. See [ACP bridge](api.md#acp-bridge). (2027-01-01)
 

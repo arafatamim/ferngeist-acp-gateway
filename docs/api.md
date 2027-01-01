@@ -1674,9 +1674,11 @@ next tool call. A tool call that completes or fails does not push.
     1 MiB, but always one whole turn, however large; `turns` of 0 or less means
     20), the gateway drops them and sends instead:
     1. ```json
-       {"jsonrpc":"2.0","method":"_ferngeist/load_reset","params":{"sessionId":"ses_abc"}}
+       {"jsonrpc":"2.0","method":"_ferngeist/load_reset","params":{"sessionId":"ses_abc","updates":83,"bytes":331776}}
        ```
-       The client discards every update this load has sent.
+       The client discards every update this load has sent. `updates` counts the
+       `session/update` messages of steps 2 and 3 and `bytes` adds up their sizes,
+       so the client can show progress.
     2. The latest earlier `available_commands_update`, `current_mode_update`,
        `config_option_update`, `usage_update`, `plan` and `session_info_update`,
        and the latest `session_info_update` with a title if that is another one.
@@ -1691,6 +1693,12 @@ next tool call. A tool call that completes or fails does not push.
     older. When the gateway restores the session itself, `_ferngeist/resumed` takes
     the place of the reset and `replayedFrames` counts only what it sends.
     A failed load is never cut.
+
+    Once the backlog exceeds the newest turns by 1 MiB, or the load is certain to
+    be reset, the gateway holds the replay back, so the link is free when the agent
+    answers. Until then the client receives one update about every 3 seconds. If
+    the agent pauses for 3 seconds, or the load is not cut, the held updates are
+    sent.
 
     A tail load sent again while the first is unanswered does not reach the agent
     a second time. The repeat takes over the one in flight if nothing but

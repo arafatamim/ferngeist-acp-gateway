@@ -16,7 +16,8 @@ import (
 // the link are weighed against the newest turns. If they are larger they are
 // dropped, and the client starts over from those turns and pages older ones with
 // _ferngeist/history; otherwise nothing changes. So a slow link stops holding up
-// a long transcript, and a tail load never sends more of it than a full one.
+// a long transcript, and a tail load never sends more of it than a full one. Once
+// a backlog is bound to be dropped, replay_hold.go stops sending it.
 
 const (
 	tailMetaKey     = "ferngeist/tail"
@@ -51,6 +52,8 @@ type tailLoad struct {
 	// overlapped reports that another load's replay ended while this one was
 	// pending. What came before is taken to be that one's, but may not all be.
 	overlapped bool
+	weighAt    int  // size of the client's backlog at which to weigh it next
+	neverHold  bool // see holdReplay
 }
 
 // historyCursor tells the client where its oldest update sits and whether an
@@ -156,7 +159,7 @@ func (r *LoadRecovery) takeOver(ids *requestIDs, gen int64, f *clientFrame) (rep
 		if t.gen == gen {
 			replaced = origin.clientID
 		}
-		t.restart, t.gen, t.turns = true, gen, turnsOrDefault(f.Params.Meta.Tail.Turns)
+		t.restart, t.gen, t.turns, t.weighAt = true, gen, turnsOrDefault(f.Params.Meta.Tail.Turns), 0
 		return replaced, true
 	}
 	return nil, false
@@ -193,6 +196,9 @@ func (r *LoadRecovery) finishTail(f *frame, out []string, q *clientQueue) []stri
 		return out
 	}
 	delete(r.tails, key)
+	if q != nil {
+		defer q.release() // whatever is not dropped below is sent after all
+	}
 	// An adoption can land after the pipeline read the origin: answer its connection.
 	f.origin.gen = t.gen
 	if !f.resumed && f.probe.Error != nil {
@@ -203,8 +209,7 @@ func (r *LoadRecovery) finishTail(f *frame, out []string, q *clientQueue) []stri
 		return out
 	}
 
-	// The client holds another load's updates, or not the first ones of this.
-	startOver := t.restart || t.overlapped
+	startOver := t.startOver()
 	hist := r.history[t.sid]
 	if !accepted {
 		first := t.replayStart(hist)
@@ -229,7 +234,7 @@ func (r *LoadRecovery) finishTail(f *frame, out []string, q *clientQueue) []stri
 	if !q.dropUpdatesIfLarger(t.sid, t.pos, totalLen(frames)) && !startOver {
 		return out
 	}
-	return append(append([]string{loadResetFrame(t.sid)}, frames...), reply)
+	return append(append([]string{loadResetFrame(t.sid, frames)}, frames...), reply)
 }
 
 // replayStart is the index of the first update buffered since the load, or -1.
@@ -262,6 +267,7 @@ func (r *LoadRecovery) acceptReplayLocked(t *tailLoad) bool {
 func (q *clientQueue) dropUpdatesIfLarger(sid string, pos int64, limit int) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.releaseLocked()
 	var kept []queuedFrame
 	size := 0
 	for _, f := range q.frames {
@@ -482,12 +488,12 @@ func (p *StdioPump) answerHistory(gen int64, f *clientFrame) bool {
 }
 
 // loadResetFrame tells the client to drop the updates this load has sent: the
-// newest turns follow, then the reply.
-func loadResetFrame(sid string) string {
+// newest turns follow, then the reply. Their count and size let it show progress.
+func loadResetFrame(sid string, follow []string) string {
 	out, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"method":  loadResetMethod,
-		"params":  map[string]any{"sessionId": sid},
+		"params":  map[string]any{"sessionId": sid, "updates": len(follow), "bytes": totalLen(follow)},
 	})
 	return string(out)
 }

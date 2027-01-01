@@ -315,7 +315,9 @@ func (p *StdioPump) queueUnlessPresentedLocked(f *frame, pos int64, out []string
 		return out, nil
 	}
 	if pos > 0 && len(out) == 1 {
-		return nil, p.queueFrameLocked(queuedFrame{line: out[0], sid: f.probe.Params.SessionID, pos: pos}, 1)
+		sid := f.probe.Params.SessionID
+		p.loadRecovery.holdReplay(&p.reqIDs, p.connGen, sid, p.writerQ)
+		return nil, p.queueFrameLocked(queuedFrame{line: out[0], sid: sid, pos: pos}, 1)
 	}
 	return nil, p.queueLocked(out)
 }

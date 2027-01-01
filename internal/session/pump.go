@@ -73,8 +73,11 @@ const maxClientQueueBytes = 128 << 20 // 128 MiB
 type clientQueue struct {
 	mu     sync.Mutex
 	frames []queuedFrame
-	bytes  int
+	bytes  int           // of frames and held
 	ready  chan struct{} // capacity 1: wakes the writer when frames are queued
+	// A tail load's replay that will probably not be sent; see replay_hold.go.
+	hold *replayHold
+	held []queuedFrame
 }
 
 // queuedFrame is one frame waiting for the client. A session/update names its
@@ -94,23 +97,33 @@ func newClientQueue() *clientQueue {
 // is still accepted into an empty queue so it can never wedge the session.
 func (q *clientQueue) push(frame queuedFrame) bool {
 	q.mu.Lock()
-	if len(q.frames) > 0 && q.bytes+len(frame.line) > maxClientQueueBytes {
+	if q.bytes > 0 && q.bytes+len(frame.line) > maxClientQueueBytes {
 		q.mu.Unlock()
 		return false
 	}
-	q.frames = append(q.frames, frame)
+	if q.holds(frame) {
+		q.held = append(q.held, frame)
+		q.hold.addedAt = time.Now()
+	} else {
+		q.frames = append(q.frames, frame)
+	}
 	q.bytes += len(frame.line)
 	q.mu.Unlock()
+	q.wake()
+	return true
+}
+
+func (q *clientQueue) wake() {
 	select {
 	case q.ready <- struct{}{}:
 	default:
 	}
-	return true
 }
 
 // take removes and returns every queued frame, oldest first.
 func (q *clientQueue) take() []string {
 	q.mu.Lock()
+	q.releaseLocked()
 	lines := make([]string, len(q.frames))
 	for i, f := range q.frames {
 		lines[i] = f.line
@@ -121,19 +134,23 @@ func (q *clientQueue) take() []string {
 	return lines
 }
 
-// next removes and returns the oldest queued frame. The writer takes one at a
-// time so that whatever is still queued is exactly what has not been sent.
+// next removes and returns the oldest queued frame, or a held one that is due.
+// The writer takes one at a time so that whatever is still queued is exactly
+// what has not been sent.
 func (q *clientQueue) next() (string, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.frames) == 0 {
-		return "", false
+	frame, ok := q.nudgeLocked()
+	if !ok {
+		if len(q.frames) == 0 {
+			return "", false
+		}
+		frame = q.frames[0]
+		q.frames[0] = queuedFrame{}
+		q.frames = q.frames[1:]
 	}
-	frame := q.frames[0].line
-	q.frames[0] = queuedFrame{}
-	q.frames = q.frames[1:]
-	q.bytes -= len(frame)
-	return frame, true
+	q.bytes -= len(frame.line)
+	return frame.line, true
 }
 
 // StdioPump moves bytes between one agent process and whichever WebSocket
@@ -635,6 +652,8 @@ func (p *StdioPump) clientWriterLoop(ctx context.Context, conn *websocket.Conn, 
 			}
 			return
 		case <-q.ready:
+		case <-q.agentPaused():
+			q.release()
 		}
 		for frame, ok := q.next(); ok; frame, ok = q.next() {
 			writeCtx, cancel := context.WithTimeout(context.Background(), acpWebSocketWriteTimeout)

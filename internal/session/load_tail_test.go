@@ -465,11 +465,13 @@ func FuzzTailAndPagesRebuildTheTranscript(f *testing.F) {
 			want = append(want, line)
 			probe, ok := parseFrameProbe([]byte(line))
 			stamped, pos := r.record(line, probe, ok)
+			r.holdReplay(&requestIDs{}, 1, tailSID, q)
 			q.push(queuedFrame{line: stamped, sid: tailSID, pos: pos})
 		}
 		for range min(max(read, 0), len(kinds)) {
-			line, _ := q.next()
-			got = append(got, line)
+			if line, ok := q.next(); ok {
+				got = append(got, line)
+			}
 		}
 		answer := `{"jsonrpc":"2.0","id":1,"result":{}}`
 		reply := &frame{isReply: true}
