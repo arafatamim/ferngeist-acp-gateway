@@ -43,6 +43,12 @@ against the code.
 
 ## Unreleased
 
+- [semantic] A `<ferngeist-summary>` block is removed, and used as the push text,
+  even when the agent writes more on later lines, such as a chart or replies
+  fence or a file link. Before, the client was sent the raw block. It is kept
+  only when quoted: its line goes on, or a code fence closes around it. Clients
+  need no change. (2027-01-01)
+
 - [semantic] `turn_complete` and `progress` pushes are titled with the chat's
   latest ACP `session_info_update` title plus the agent name, per chat, once the
   agent has set one (e.g. `Fix login (Claude Code)`). Before that and after the

@@ -165,7 +165,7 @@ func (p *StdioPump) filterChunk(f *frame, sid string, user bool) []*frame {
 	}
 	stream.messageID = id
 	out = append(out, pieceFrames(stream.push(f, text))...)
-	if c.agent.closed {
+	if c.agent.closed || c.agent.removed != "" {
 		c.live = p.reqIDs.promptRunning(sid) && !p.reqIDs.loading(sid)
 	}
 	return out

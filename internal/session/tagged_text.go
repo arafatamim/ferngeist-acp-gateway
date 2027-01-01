@@ -51,13 +51,14 @@ type tagFilter struct {
 	open, close string
 	// limit is the longest block removed; a longer one is ordinary text.
 	limit int
-	// anywhere removes a block wherever it stands. Otherwise only a block that
-	// ends the message goes: one with text after it was quoted.
+	// anywhere removes a block wherever it stands. Otherwise a block stays only
+	// when it was quoted: see quotedBy.
 	anywhere bool
 
 	held      []chunkPiece
 	text      string // the held pieces' text, starting at a possible tag
 	closed    bool   // text is one complete block, waiting for the message to end
+	removed   string // content of the last block removed before the message ended
 	messageID string
 }
 
@@ -77,13 +78,46 @@ func (t *tagFilter) push(src *frame, text string) []chunkPiece {
 			out = t.take(len(t.open), out)
 		case t.anywhere:
 			t.take(size, nil)
-		case strings.TrimSpace(t.text[size:]) == "":
-			t.closed = true
-			return out
 		default:
-			out = t.take(size, out)
+			switch quoted, known := quotedBy(t.text[size:]); {
+			case !known:
+				t.closed = strings.TrimSpace(t.text[size:]) == ""
+				return out
+			case quoted:
+				out = t.take(size, out)
+			default:
+				t.removed = t.body()
+				t.take(size, nil)
+			}
 		}
 	}
+}
+
+// quotedBy reports whether the text after a block shows the agent quoted it:
+// the block's line goes on, or a code fence closes around it. Anything else on
+// later lines, such as a chart or a file link, leaves it the agent's summary.
+// known is false until enough text has arrived to tell.
+func quotedBy(after string) (quoted, known bool) {
+	rest := strings.TrimLeft(after, " \t\r")
+	if rest == "" {
+		return false, false
+	}
+	if rest[0] != '\n' {
+		return true, true
+	}
+	next := strings.TrimLeft(rest, " \t\r\n")
+	tail := strings.TrimLeft(next, "`")
+	if tail == "" {
+		return false, false
+	}
+	// A closing fence has no info string; an opening one usually does.
+	return len(next)-len(tail) >= 3 && strings.ContainsRune(" \t\r\n", rune(tail[0])), true
+}
+
+// body is the content of the complete block that starts text.
+func (t *tagFilter) body() string {
+	body, _, _ := strings.Cut(t.text[len(t.open):], t.close)
+	return body
 }
 
 // scan returns where the next block starts in text and its size, 0 while it is
@@ -140,17 +174,19 @@ func (t *tagFilter) take(n int, out []chunkPiece) []chunkPiece {
 	return out
 }
 
-// finish ends the message. It returns the text still to be sent and, when the
-// message ended with a complete block, that block's content. A block the turn's
-// end cut off is dropped.
+// finish ends the message. It returns the text still to be sent and the content
+// of the message's last removed block. A block the turn's end cut off is
+// dropped.
 func (t *tagFilter) finish(turnEnd bool) (out []chunkPiece, content string) {
+	content = t.removed
+	_, size := t.scan()
 	switch {
 	case t.closed:
-		content, _, _ = strings.Cut(t.text[len(t.open):], t.close)
-	case turnEnd && !t.anywhere && strings.HasPrefix(t.text, t.open):
+		content = t.body()
+	case turnEnd && !t.anywhere && size == 0 && strings.HasPrefix(t.text, t.open):
 	default:
 		out = t.take(len(t.text), nil)
 	}
-	t.held, t.text, t.closed, t.messageID = nil, "", false, ""
+	t.held, t.text, t.closed, t.removed, t.messageID = nil, "", false, "", ""
 	return out, content
 }

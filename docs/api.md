@@ -1593,8 +1593,10 @@ instructions of its own for the agent in the same tags, as a text block of the
 prompt or in `systemPrompt`. The gateway removes every such block, and the
 summary blocks, from the message chunks and chat titles it sends, live and
 replayed, so a chunk can arrive split in two or not at all. An instructions
-block longer than 16 KiB is passed on as ordinary text. A block with more message text after it was quoted by the agent
-and is kept. Compaction summaries are passed on as the agent wrote them. Clients
+block longer than 16 KiB is passed on as ordinary text. A summary block is kept
+when the agent quoted it: its line goes on after the closing tag, or a code fence
+closes around it. Anything on later lines, such as a chart or a file link, does
+not keep it. Compaction summaries are passed on as the agent wrote them. Clients
 that open the same chat without the gateway do see the request and the blocks.
 
 **Progress text.** A `progress` push is sent when a tool call starts running.

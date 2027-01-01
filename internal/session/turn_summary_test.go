@@ -148,6 +148,8 @@ func TestSummaryBecomesThePushAtEverySplit(t *testing.T) {
 	for _, tc := range []struct{ reply, sent, body string }{
 		{"Done.\n\n" + summaryBlock + "\n", "Done.\n\n", summaryText},
 		{"It sends " + summaryBlock + " last.", "It sends " + summaryBlock + " last.", fallbackBody},
+		{"Done.\n" + summaryBlock + "\n\n```replies\n- Run it\n```", "Done.\n\n\n```replies\n- Run it\n```", summaryText},
+		{"Done." + summaryBlock + " \n![shot](/tmp/shot.png)", "Done. \n![shot](/tmp/shot.png)", summaryText},
 	} {
 		for cut := 1; cut < len(tc.reply); cut++ {
 			if sent, p := turn(t, endTurn, tc.reply[:cut], tc.reply[cut:]); sent != tc.sent || p.Body != tc.body {
