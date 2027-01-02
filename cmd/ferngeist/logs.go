@@ -10,7 +10,7 @@ import (
 )
 
 func runLogs(tail int, follow bool) error {
-	// An explicit log dir covers foreground `daemon run`; otherwise read the installed service's.
+	// `daemon run` logs where the installed service does unless a log dir is set.
 	dir := os.Getenv("FERNGEIST_GATEWAY_LOG_DIR")
 	if dir == "" {
 		serviceDir, err := service.NewManager().LogDir()

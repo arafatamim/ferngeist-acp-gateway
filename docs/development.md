@@ -65,6 +65,8 @@ cd /tmp/fg/sandbox
 FERNGEIST_GATEWAY_LISTEN_ADDR=127.0.0.1:5790 \
 FERNGEIST_GATEWAY_ADMIN_ADDR=127.0.0.1:5791 \
 FERNGEIST_GATEWAY_UPDATE_CHECK_ENABLED=0 \
+FERNGEIST_GATEWAY_STATE_DB=/tmp/fg/sandbox/gateway.db \
+FERNGEIST_GATEWAY_LOG_DIR=/tmp/fg/sandbox/logs \
   /tmp/fg/ferngeist-gateway daemon run
 
 # 3. Drive it: POST /admin/v1/pairings/start (port 5791) -> GET the code ->

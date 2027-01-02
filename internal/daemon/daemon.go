@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/acquire"
@@ -80,7 +82,7 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 	routeTsnetLogs(logger)
 	defer logSvc.Close()
 
-	store, err := storage.Open(cfg.StateDBPath)
+	store, err := openStateDB(logger, cfg.StateDBPath)
 	if err != nil {
 		return fmt.Errorf("open state database: %w", err)
 	}
@@ -120,6 +122,25 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 		Runtime: runtimeSvc, Pairing: pairingSvc, Logs: logSvc,
 		Registry: registryClient, Push: pushSvc, Cleanups: cleanups,
 	}, store, access)
+}
+
+// openStateDB opens the state database and logs which file it is: a daemon on
+// an unexpected database looks like one that lost its pairings.
+func openStateDB(logger *slog.Logger, path string) (*storage.SQLiteStore, error) {
+	// A "file:" DSN is passed to SQLite as written.
+	if !strings.HasPrefix(path, "file:") {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		path = abs
+		// The default state directory does not exist before the first run.
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	logger.Info("opening state database", slog.String("path", path))
+	return storage.Open(path)
 }
 
 // serve runs the API server until ctx is cancelled or the server fails, then

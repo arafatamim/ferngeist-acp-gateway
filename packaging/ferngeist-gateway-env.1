@@ -71,12 +71,18 @@ unset.
 .B FERNGEIST_GATEWAY_STATE_DB
 SQLite state database path. Default:
 .I ferngeist\-gateway.db
-in the daemon's working directory.
+in the state directory
+.RI ( ~/.local/share/ferngeist\-gateway
+on Linux,
+.I ~/Library/Application Support/Ferngeist Gateway
+on macOS). If there is none and the working directory holds a
+.IR ferngeist\-gateway.db ,
+that one is used.
 .TP
 .B FERNGEIST_GATEWAY_LOG_DIR
 Log directory. Default:
 .I logs
-in the daemon's working directory.
+in the state directory.
 .TP
 .B FERNGEIST_GATEWAY_LOG_LEVEL
 Log level:

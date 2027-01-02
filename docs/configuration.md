@@ -16,6 +16,19 @@ override can replace it.
 The daemon uses its inherited PATH without adding installation directories.
 Foreground runs inherit the shell environment directly.
 
+## State directory
+
+The database and logs default to the directory `daemon install` uses, wherever
+the daemon is started from:
+
+- Linux and Android: `~/.local/share/ferngeist-gateway`
+- macOS: `~/Library/Application Support/Ferngeist Gateway`
+- Windows: `%LocalAppData%\FerngeistGateway\data`
+
+If that directory has no database but the working directory holds a
+`ferngeist-gateway.db`, as earlier manual runs created, the daemon keeps using
+it. The daemon logs the database path at startup.
+
 ## Important settings
 
 | Variable | Purpose | Default |
@@ -26,9 +39,9 @@ Foreground runs inherit the shell environment directly.
 | `FERNGEIST_GATEWAY_NAME` | Gateway name advertised to clients (falls back to the hostname) | hostname |
 | `FERNGEIST_GATEWAY_ENABLE_LAN` | Enable LAN discovery and access | `false` |
 | `FERNGEIST_GATEWAY_PUBLIC_BASE_URL` | Public URL used for remote access | unset |
-| `FERNGEIST_GATEWAY_STATE_DB` | SQLite state database path | existing installed database, otherwise `ferngeist-gateway.db` in the working directory |
+| `FERNGEIST_GATEWAY_STATE_DB` | SQLite state database path | `ferngeist-gateway.db` in the [state directory](#state-directory); see there |
 | `FERNGEIST_GATEWAY_LOG_LEVEL` | Log level: `debug`, `info`, `warn`, or `error` | `info` |
-| `FERNGEIST_GATEWAY_LOG_DIR` | Log directory | platform default |
+| `FERNGEIST_GATEWAY_LOG_DIR` | Log directory | `logs` in the [state directory](#state-directory) |
 | `FERNGEIST_GATEWAY_MANAGED_BIN_DIR` | Managed binary install directory | platform default |
 | `FERNGEIST_GATEWAY_JS_RUNTIME` | Runtime for npm-distributed registry agents: `auto` (bun when it is on `PATH`, else node), `bun`, `node`, or `npm` (launch through `npm exec`, the old behavior). See [npm agents](#npm-agents) | `auto` |
 | `FERNGEIST_GATEWAY_REGISTRY_URL` | ACP registry URL | ACP default |

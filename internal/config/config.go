@@ -21,7 +21,6 @@ const (
 	defaultListenAddr             = "127.0.0.1:5788"
 	defaultAdminAddr              = "127.0.0.1:5789"
 	defaultLogLevel               = "info"
-	defaultLogDir                 = "logs"
 	defaultLogMaxSize             = int64(1024 * 1024)
 	defaultLogBackups             = 3
 	defaultPairingArmTTL          = 2 * time.Minute
@@ -151,7 +150,7 @@ func Load() Config {
 	cfg := Config{
 		ListenAddr:             envOrDefault("FERNGEIST_GATEWAY_LISTEN_ADDR", defaultListenAddr),
 		LogLevel:               envOrDefault("FERNGEIST_GATEWAY_LOG_LEVEL", defaultLogLevel),
-		LogDir:                 envOrDefault("FERNGEIST_GATEWAY_LOG_DIR", defaultLogDir),
+		LogDir:                 envOrDefault("FERNGEIST_GATEWAY_LOG_DIR", filepath.Join(defaultStateDir(), "logs")),
 		LogMaxSize:             envInt64OrDefault("FERNGEIST_GATEWAY_LOG_MAX_BYTES", defaultLogMaxSize),
 		LogMaxBackups:          envIntOrDefault("FERNGEIST_GATEWAY_LOG_MAX_BACKUPS", defaultLogBackups),
 		RegistryURL:            envOrDefault("FERNGEIST_GATEWAY_REGISTRY_URL", "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"),
@@ -381,14 +380,26 @@ func defaultManagedBinDir() string {
 	}
 }
 
-func defaultStateDBPath() string {
+// defaultStateDir is where `daemon install` keeps the gateway's state. A manual
+// run uses it too, so what it finds does not depend on the working directory.
+func defaultStateDir() string {
 	root := filepath.Dir(defaultManagedBinDir())
 	if goruntime.GOOS == "windows" {
 		root = filepath.Join(root, "data")
 	}
-	path := filepath.Join(root, "ferngeist-gateway.db")
+	return root
+}
+
+func defaultStateDBPath() string {
+	const name = "ferngeist-gateway.db"
+	path := filepath.Join(defaultStateDir(), name)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		return path
 	}
-	return "ferngeist-gateway.db"
+	// Manual runs used to create the database in the working directory; keep
+	// using one found there so those pairings survive.
+	if _, err := os.Stat(name); err == nil {
+		return name
+	}
+	return path
 }

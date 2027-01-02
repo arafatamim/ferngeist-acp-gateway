@@ -1,6 +1,9 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,6 +71,39 @@ func TestApplyPersistedSettingsKeepsExplicitEnvOverrides(t *testing.T) {
 	}
 	if updated.GatewayName != cfg.GatewayName {
 		t.Fatalf("GatewayName = %q, want env value %q", updated.GatewayName, cfg.GatewayName)
+	}
+}
+
+func TestDefaultStatePathsDoNotDependOnTheWorkingDirectory(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "LocalAppData"} {
+		t.Setenv(key, home)
+	}
+	t.Setenv("FERNGEIST_GATEWAY_STATE_DB", "")
+	t.Setenv("FERNGEIST_GATEWAY_LOG_DIR", "")
+	t.Chdir(t.TempDir())
+	installed := filepath.Join(defaultStateDir(), "ferngeist-gateway.db")
+
+	cfg := Load()
+	if !strings.HasPrefix(installed, home) || cfg.StateDBPath != installed || cfg.LogDir != filepath.Join(defaultStateDir(), "logs") {
+		t.Fatalf("fresh run: StateDBPath = %q, LogDir = %q, want both under %q", cfg.StateDBPath, cfg.LogDir, home)
+	}
+
+	if err := os.WriteFile("ferngeist-gateway.db", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().StateDBPath; got != "ferngeist-gateway.db" {
+		t.Fatalf("StateDBPath = %q, want the working directory database an earlier run made", got)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(installed), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(installed, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load().StateDBPath; got != installed {
+		t.Fatalf("StateDBPath = %q, want %q over the working directory", got, installed)
 	}
 }
 
