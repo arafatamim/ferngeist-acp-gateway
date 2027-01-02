@@ -59,7 +59,7 @@ func newWorktreeTestService(t *testing.T) (*Service, func() *storage.SQLiteStore
 		t.Fatalf("storage.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	svc := New(func() *storage.SQLiteStore { return store }, slog.Default(), time.Now, nil)
+	svc := New(func() *storage.SQLiteStore { return store }, slog.Default(), time.Now, nil, nil)
 	return svc, func() *storage.SQLiteStore { return store }
 }
 
@@ -169,7 +169,7 @@ func TestBranchOfAnswersFromTheRecord(t *testing.T) {
 	}
 
 	// A lookup failure (here: no store bound) costs the branch, nothing else.
-	broken := New(func() *storage.SQLiteStore { return nil }, slog.Default(), time.Now, nil)
+	broken := New(func() *storage.SQLiteStore { return nil }, slog.Default(), time.Now, nil, nil)
 	if got := broken.BranchOf(ctx, "/r/.worktrees/feat-x"); got != "" {
 		t.Errorf("BranchOf on a failed lookup = %q, want empty", got)
 	}
@@ -828,7 +828,7 @@ func TestListDoesNotForgetAVanishedWorktreeButPruneDoes(t *testing.T) {
 		t.Fatalf("a read forgot a worktree: %d records left", len(records))
 	}
 
-	svc.Prune(ctx)
+	svc.prune(ctx)
 	records, _ := stores().ListWorktrees(ctx)
 	if len(records) != 1 || records[0].ID != kept.ID {
 		t.Fatalf("records after Prune = %+v", records)

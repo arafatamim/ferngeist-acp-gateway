@@ -94,7 +94,7 @@ func setupPushTest(t *testing.T) (*RuntimeSession, catalog.Agent, *recordingPush
 	t.Cleanup(func() { store.Close() })
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pushSvc := &recordingPushService{}
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), NewTokenService(logger), Config{
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), NewTokenService(logger), Config{
 		MaxDisconnected: 5 * time.Minute,
 		GatewayID:       "gw-1",
 		PushSvc:         pushSvc,
@@ -202,7 +202,7 @@ func setupTest(t *testing.T, overrides Config) (*RuntimeSession, *storage.SQLite
 		cfg.MaxPerDevice = overrides.MaxPerDevice
 	}
 
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, cfg)
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, cfg)
 	return rs, store, mockAgent(t), tokenSvc, ctx
 }
 
@@ -1612,7 +1612,7 @@ func TestCreateStoreError(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokenSvc := NewTokenService(logger)
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, Config{})
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, Config{})
 	defer rs.Shutdown()
 	defer store.Close()
 

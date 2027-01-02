@@ -60,7 +60,7 @@ func TestLaunchRecordsRunningRuntime(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 
 	proc := launchMock(t, supervisor)
@@ -84,7 +84,7 @@ func TestLaunchProducesDistinctRuntimes(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	first := launchMock(t, supervisor)
 	second := launchMock(t, supervisor)
 
@@ -100,7 +100,7 @@ func TestConnectReturnsDescriptorForRunningRuntime(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	proc := launchMock(t, supervisor)
 
 	descriptor, err := supervisor.Connect(proc.Runtime.ID)
@@ -119,7 +119,7 @@ func TestConnectReturnsDescriptorForRunningRuntime(t *testing.T) {
 }
 
 func TestRecordExitCleanMarksStopped(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 	supervisor.runtimes["run-1"] = Runtime{
@@ -147,7 +147,7 @@ func TestRecordExitCrashMarksFailedAndPersists(t *testing.T) {
 	}
 	defer store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", store, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 	supervisor.runtimes["run-1"] = Runtime{
@@ -185,7 +185,7 @@ func TestRecordExitIntentionalMarksStoppedWithoutFailure(t *testing.T) {
 	}
 	defer store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", store, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 	supervisor.runtimes["run-1"] = Runtime{
@@ -224,7 +224,7 @@ func TestExitSaysWhenTheAgentWasKilledForMemory(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
+			supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil, nil)
 			supervisor.cgroup = acquire.Cgroup(t.TempDir())
 			agent := mockAgent()
 			agent.Launch = catalog.LaunchConfig{
@@ -244,7 +244,7 @@ func TestExitSaysWhenTheAgentWasKilledForMemory(t *testing.T) {
 }
 
 func TestRecordExitUnknownRuntimeNoop(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.RecordExit("nope", errors.New("boom"), false)
 	if len(supervisor.runtimes) != 0 {
 		t.Fatalf("runtimes = %d, want 0", len(supervisor.runtimes))
@@ -252,7 +252,7 @@ func TestRecordExitUnknownRuntimeNoop(t *testing.T) {
 }
 
 func TestConnectNotRunningAfterExit(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	runtimeInfo := Runtime{
 		ID: "run-1", AgentID: "mock-acp", AgentName: "Mock", Status: StatusStopped, CreatedAt: time.Now(),
 	}
@@ -266,7 +266,7 @@ func TestConnectNotRunningAfterExit(t *testing.T) {
 // --- Input validation ---
 
 func TestLaunchRejectsUndetectedAgent(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 
 	_, err := supervisor.Launch(catalog.Agent{
 		ID:          "codex-acp",
@@ -280,7 +280,7 @@ func TestLaunchRejectsUndetectedAgent(t *testing.T) {
 }
 
 func TestLaunchRejectsUnsupportedLaunch(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 
 	_, err := supervisor.Launch(catalog.Agent{
 		ID:          "container-agent",
@@ -295,7 +295,7 @@ func TestLaunchRejectsUnsupportedLaunch(t *testing.T) {
 }
 
 func TestLaunchRejectsRemoteStartDisabled(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 
 	_, err := supervisor.Launch(catalog.Agent{
 		ID:          "no-remote",
@@ -310,7 +310,7 @@ func TestLaunchRejectsRemoteStartDisabled(t *testing.T) {
 }
 
 func TestLaunchDoesNotPanicWithEmptyAgent(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 
 	if _, err := supervisor.Launch(catalog.Agent{}, nil); err == nil {
 		t.Fatal("expected error for empty agent")
@@ -326,7 +326,7 @@ func TestLaunchSupportsExternalStdioRuntime(t *testing.T) {
 	buildMockStdioAgent(t, filepath.Join(binDir, namedBinary("codex-acp")))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	proc, err := supervisor.Launch(catalog.Agent{
 		ID:          "codex-acp",
 		DisplayName: "Codex ACP",
@@ -429,7 +429,7 @@ func heldRegistryArtifact(t *testing.T) (*Supervisor, catalog.Agent, <-chan stru
 	t.Cleanup(releaseDownload)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	supervisor := NewSupervisor(logger, t.TempDir(), nil, acquire.New(logger, t.TempDir(), nil))
+	supervisor := NewSupervisor(logger, t.TempDir(), nil, acquire.New(logger, t.TempDir(), nil, nil), nil)
 	t.Cleanup(supervisor.Close)
 	agent := catalog.Agent{
 		ID:       "codex-acp",
@@ -484,7 +484,7 @@ func TestProcessStopTerminatesLiveProcess(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	proc, err := supervisor.Launch(mockAgent(), nil)
 	if err != nil {
 		t.Fatalf("Launch() error = %v", err)
@@ -520,7 +520,7 @@ func TestProcessStopNilSafe(t *testing.T) {
 // --- Logs ---
 
 func TestAppendLog(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 	supervisor.runtimes["rt-1"] = Runtime{ID: "rt-1", AgentID: "mock-acp", Status: StatusRunning, CreatedAt: time.Now()}
 
@@ -536,7 +536,7 @@ func TestAppendLog(t *testing.T) {
 }
 
 func TestAppendLogEmptyID(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.AppendLog("", "gateway", "ignored")
 	if len(supervisor.logs) != 0 {
 		t.Fatalf("logs = %d entries, want 0", len(supervisor.logs))
@@ -544,7 +544,7 @@ func TestAppendLogEmptyID(t *testing.T) {
 }
 
 func TestAppendLogOverflow(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 
@@ -569,7 +569,7 @@ func TestAppendLogOverflow(t *testing.T) {
 }
 
 func TestLogsEmptyForExistingRuntime(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.runtimes["rt-1"] = Runtime{ID: "rt-1", AgentID: "mock-acp", Status: StatusRunning, CreatedAt: time.Now()}
 
 	entries, err := supervisor.Logs("rt-1")
@@ -582,7 +582,7 @@ func TestLogsEmptyForExistingRuntime(t *testing.T) {
 }
 
 func TestLogsNotFound(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	if _, err := supervisor.Logs("nonexistent"); err != ErrRuntimeNotFound {
 		t.Fatalf("Logs() error = %v, want %v", err, ErrRuntimeNotFound)
 	}
@@ -596,7 +596,7 @@ type errorReader struct{ err error }
 func (r *errorReader) Read(p []byte) (int, error) { return 0, r.err }
 
 func TestCaptureLogsScannerError(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 
 	supervisor.captureLogs("test-id", "stderr", &errorReader{err: fmt.Errorf("simulated read failure")}, io.Discard)
@@ -616,7 +616,7 @@ func TestCaptureLogsScannerError(t *testing.T) {
 // --- Summary / pruning ---
 
 func TestSummaryIncludesRecentFailures(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 
@@ -649,7 +649,7 @@ func TestSummaryIncludesRecentFailures(t *testing.T) {
 }
 
 func TestSummaryCountsLifecycleTransitions(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 
@@ -671,7 +671,7 @@ func TestStoppedRuntimeCountedInSummary(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	proc := launchMock(t, supervisor)
 
 	// A clean exit lands the runtime in StatusStopped.
@@ -684,7 +684,7 @@ func TestStoppedRuntimeCountedInSummary(t *testing.T) {
 }
 
 func TestStoppedRuntimeIsPrunedAfterRetentionWindow(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
 
@@ -696,7 +696,7 @@ func TestStoppedRuntimeIsPrunedAfterRetentionWindow(t *testing.T) {
 	supervisor.runtimes[runtimeInfo.ID] = runtimeInfo
 	supervisor.logs[runtimeInfo.ID] = []LogEntry{{Timestamp: now, Stream: "gateway", Message: "stopped"}}
 
-	supervisor.Sweep()
+	supervisor.sweep()
 
 	if got := len(supervisor.List()); got != 0 {
 		t.Fatalf("len(List()) = %d, want 0 after retention pruning", got)
@@ -710,7 +710,7 @@ func TestStoppedRuntimeIsPrunedAfterRetentionWindow(t *testing.T) {
 }
 
 func TestFailedRuntimesPrunedAfterRetention(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Now().UTC()
 	supervisor.now = func() time.Time { return now }
 
@@ -726,7 +726,7 @@ func TestFailedRuntimesPrunedAfterRetention(t *testing.T) {
 	seed("rt-fresh-failed", StatusFailed, now, time.Time{})
 	seed("rt-old-stopped", StatusStopped, time.Time{}, now.Add(-time.Hour))
 
-	supervisor.Sweep()
+	supervisor.sweep()
 	got := supervisor.List()
 	if len(got) != 1 || got[0].ID != "rt-fresh-failed" {
 		ids := make([]string, 0, len(got))
@@ -746,7 +746,7 @@ func TestFailedRuntimesPrunedAfterRetention(t *testing.T) {
 }
 
 func TestListSortsByCreatedAtThenID(t *testing.T) {
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 
 	supervisor.runtimes["b"] = Runtime{ID: "b", AgentID: "b", AgentName: "B", Status: StatusRunning, CreatedAt: now}
@@ -773,7 +773,7 @@ func TestLaunchPersistsRuntimeWithStore(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, store, nil, nil)
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 	proc := launchMock(t, supervisor)
 
@@ -792,7 +792,7 @@ func TestPersistFailureWithStore(t *testing.T) {
 	}
 	defer store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.store = store
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
@@ -832,7 +832,7 @@ func TestPersistCleanExitWithStore(t *testing.T) {
 	}
 	defer store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.store = store
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 	supervisor.now = func() time.Time { return now }
@@ -874,7 +874,7 @@ func TestPersistRuntimeWithClosedStore(t *testing.T) {
 	}
 	store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.store = store
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 
@@ -890,7 +890,7 @@ func TestPersistFailureWithClosedStore(t *testing.T) {
 	}
 	store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), ".", nil, nil, nil)
 	supervisor.store = store
 	now := time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC)
 
@@ -923,7 +923,7 @@ func TestSummaryIncludesPersistedFailures(t *testing.T) {
 		t.Fatalf("SaveRuntimeFailure() error = %v", err)
 	}
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil, nil)
 	summary := supervisor.Summary()
 
 	if len(summary.RecentFailures) != 1 {
@@ -958,7 +958,7 @@ func TestSummaryExcludesCleanExitRecords(t *testing.T) {
 		t.Fatalf("SaveRuntimeFailure() error = %v", err)
 	}
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil, nil)
 	supervisor.now = func() time.Time { return now }
 
 	summary := supervisor.Summary()
@@ -974,7 +974,7 @@ func TestSummaryWithClosedStore(t *testing.T) {
 	}
 	store.Close()
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil, nil)
 	supervisor.now = func() time.Time { return time.Date(2026, 3, 25, 10, 0, 0, 0, time.UTC) }
 	supervisor.runtimes["run-failed"] = Runtime{
 		ID: "run-failed", AgentID: "mock-acp", AgentName: "Mock ACP",
@@ -1070,7 +1070,7 @@ func TestOptionalInstalledOpenCodeACPSmoke(t *testing.T) {
 		t.Skip("opencode is not installed on PATH")
 	}
 
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil, nil)
 	proc, err := supervisor.Launch(catalog.Agent{
 		ID:          "opencode",
 		DisplayName: "OpenCode",

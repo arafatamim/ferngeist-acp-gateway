@@ -175,7 +175,7 @@ func TestExpiredTokensSwept(t *testing.T) {
 		t.Fatalf("Mint() error = %v", err)
 	}
 	*current = t0.Add(2 * time.Minute)
-	svc.Sweep()
+	svc.sweep()
 	svc.mu.Lock()
 	n := len(svc.attachTokens)
 	svc.mu.Unlock()

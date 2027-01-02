@@ -84,7 +84,7 @@ func TestWorktreeBranch(t *testing.T) {
 	rs := &RuntimeSession{
 		store:  store,
 		logger: logger,
-		cfg:    Config{BranchOf: workspace.New(func() *storage.SQLiteStore { return store }, logger, time.Now, nil).BranchOf},
+		cfg:    Config{BranchOf: workspace.New(func() *storage.SQLiteStore { return store }, logger, time.Now, nil, nil).BranchOf},
 	}
 	for cwd, want := range map[string]string{
 		"/r/.worktrees/feat-x":       "feat/x",

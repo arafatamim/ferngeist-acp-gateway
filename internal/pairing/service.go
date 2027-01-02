@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
 )
 
@@ -161,6 +162,8 @@ type Options struct {
 	GracePeriod            time.Duration
 	AllowDiagnosticsExport bool
 	AllowRuntimeRestartEnv bool
+	// Cleanups receives the periodic expiry of challenges and credentials.
+	Cleanups *cleanup.Runner
 }
 
 func NewService(logger *slog.Logger, store *storage.SQLiteStore) *Service {
@@ -200,6 +203,7 @@ func NewServiceWithOptions(logger *slog.Logger, store *storage.SQLiteStore, opti
 	} else {
 		service.credentialsLoaded = true
 	}
+	options.Cleanups.Periodically(service.sweep)
 	return service
 }
 
@@ -674,9 +678,9 @@ func (s *Service) RevokeDevice(deviceID string) (Credential, error) {
 	return credential, nil
 }
 
-// Sweep expires challenges and reaps expired credentials. Reads prune too,
+// sweep expires challenges and reaps expired credentials. Reads prune too,
 // because their answers depend on it; this covers an idle gateway.
-func (s *Service) Sweep() {
+func (s *Service) sweep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneExpiredLocked(s.now().UTC())

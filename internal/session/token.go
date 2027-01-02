@@ -81,8 +81,8 @@ func (s *TokenService) Validate(token string) (sessionID, deviceID string, err e
 	return claim.SessionID, claim.DeviceID, nil
 }
 
-// Sweep deletes every token past its TTL. The daemon calls it periodically.
-func (s *TokenService) Sweep() {
+// sweep deletes every token past its TTL, for the periodic cleanup.
+func (s *TokenService) sweep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweepLocked(s.now().UTC())

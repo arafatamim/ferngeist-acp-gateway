@@ -84,7 +84,7 @@ func TestQuotasReturnAuthorizedResponse(t *testing.T) {
 		Config:    config.Config{ListenAddr: "192.0.2.1:5788"},
 		Logger:    logger,
 		Catalog:   catalog.New(base, nil),
-		Runtime:   runtime.NewSupervisor(logger, base, nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, base, nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})

@@ -92,7 +92,7 @@ func restartHarnessAgent(t *testing.T, bin, id string, env map[string]string) (c
 	t.Cleanup(cancel)
 
 	store, logger, dir := openTestStore(t), testLogger(t), t.TempDir()
-	rt := gatewayruntime.NewSupervisor(logger, dir, store, nil)
+	rt := gatewayruntime.NewSupervisor(logger, dir, store, nil, nil)
 	t.Cleanup(rt.Close)
 	pairings := pairing.NewService(logger, store)
 	challenge, err := pairings.StartPairingWithLocalApproval()

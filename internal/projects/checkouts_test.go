@@ -41,7 +41,7 @@ func TestCheckoutsListsAChatRepoWithItsBranchAndWorktreesAndSkipsPathsOutsideGit
 	plain := filepath.Join(root, "plain")
 	mustMkdir(t, plain)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil)
+	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil, nil)
 
 	line := New(nil, nil, ws).Checkouts(context.Background(), []string{plain, repo})
 
@@ -61,7 +61,7 @@ func TestCheckoutsReportsConfirmedMissingRepoAfterAgentListingFails(t *testing.T
 	repo := filepath.Join(t.TempDir(), "repo")
 	mustMkdir(t, repo)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil)
+	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil, nil)
 	lister := New(nil, nil, ws)
 	lister.cached["agent"] = cachedLine{at: time.Now(), line: AgentLine{
 		Type: "agent", AgentID: "agent", Status: StatusOK,
@@ -109,7 +109,7 @@ func TestCheckoutsDoesNotTreatPermissionDeniedAsMissing(t *testing.T) {
 	repo := filepath.Join(parent, "repo")
 	mustMkdir(t, repo)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil)
+	ws := workspace.New(func() *storage.SQLiteStore { return nil }, logger, time.Now, nil, nil)
 	lister := New(nil, nil, ws)
 	if err := os.Chmod(parent, 0); err != nil {
 		t.Fatal(err)

@@ -333,10 +333,10 @@ func npmDirName(name, version string) string {
 	return strings.ReplaceAll(name, "/", "+") + "@" + version
 }
 
-// PruneNpm removes installs of npm agent versions the registry has moved past,
+// pruneNpm removes installs of npm agent versions the registry has moved past,
 // keeping the most recently completed install of each package. Run it before
 // any agent launches: a running agent may still load files from its dir.
-func (i *Installer) PruneNpm() {
+func (i *Installer) pruneNpm() {
 	root := filepath.Join(i.managedDir, "npm")
 	entries, err := os.ReadDir(root)
 	if err != nil {

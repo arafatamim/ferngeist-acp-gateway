@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
 )
 
@@ -64,8 +65,11 @@ type Service struct {
 	repos   []string
 }
 
-func New(store func() *storage.SQLiteStore, logger *slog.Logger, now func() time.Time, chatUsing func(match func(cwd string) bool) []string) *Service {
-	return &Service{store: store, logger: logger, now: now, chatUsing: chatUsing}
+// New creates a worktree service and registers its startup prune with cleanups.
+func New(store func() *storage.SQLiteStore, logger *slog.Logger, now func() time.Time, chatUsing func(match func(cwd string) bool) []string, cleanups *cleanup.Runner) *Service {
+	s := &Service{store: store, logger: logger, now: now, chatUsing: chatUsing}
+	cleanups.OnStartup(s.prune)
+	return s
 }
 
 // CreateRequest is the client-supplied shape of a worktree create.
@@ -168,7 +172,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (storage.Worktr
 	if !filepath.IsAbs(repo) {
 		return storage.WorktreeRecord{}, errStatus(400, "repo must be an absolute path")
 	}
-	s.Prune(ctx)
+	s.prune(ctx)
 	top, err := RunGit(ctx, repo, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return storage.WorktreeRecord{}, errStatus(422, err.Error())
@@ -602,10 +606,10 @@ func folderMissing(path string) bool {
 	return errors.Is(err, os.ErrNotExist)
 }
 
-// Prune forgets managed worktrees whose directory was deleted outside the
+// prune forgets managed worktrees whose directory was deleted outside the
 // gateway and prunes git's bookkeeping for them. It runs when a worktree is
-// created and when the server starts, never on a read.
-func (s *Service) Prune(ctx context.Context) {
+// created and when the daemon starts, never on a read.
+func (s *Service) prune(ctx context.Context) {
 	store := s.store()
 	if store == nil {
 		return

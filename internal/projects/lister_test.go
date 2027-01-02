@@ -35,7 +35,7 @@ func newMockLister(t *testing.T) func() *Lister {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return func() *Lister {
-		lister := New(catalog.New(baseDir, nil), runtime.NewSupervisor(logger, baseDir, nil, nil), nil)
+		lister := New(catalog.New(baseDir, nil), runtime.NewSupervisor(logger, baseDir, nil, nil, nil), nil)
 		t.Cleanup(lister.Close)
 		return lister
 	}

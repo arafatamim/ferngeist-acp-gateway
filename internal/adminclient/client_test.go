@@ -100,7 +100,7 @@ func newTestCustomAgentClient(t *testing.T) *Client {
 		return out
 	})
 
-	runtimeSvc := runtime.NewSupervisor(logger, baseDir, store, nil)
+	runtimeSvc := runtime.NewSupervisor(logger, baseDir, store, nil, nil)
 	t.Setenv(config.AdminTokenEnv, "test-admin-client-token")
 	cfg := config.Load()
 	cfg.ListenAddr = "127.0.0.1:0"

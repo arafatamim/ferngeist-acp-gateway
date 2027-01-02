@@ -36,7 +36,7 @@ func TestRegistryInstallDownloadsRawBinaryIntoManagedDir(t *testing.T) {
 	}
 	defer store.Close()
 
-	installer := New(slog.New(slog.NewTextHandler(os.Stdout, nil)), managedDir, store)
+	installer := New(slog.New(slog.NewTextHandler(os.Stdout, nil)), managedDir, store, nil)
 
 	agent, err := awaitBinary(t, installer, catalog.Agent{
 		ID: "codex-acp",
@@ -175,7 +175,7 @@ func TestRegistryInstallExtractsArchives(t *testing.T) {
 			if name == "agent.tar.gz" {
 				entry = filepath.Base(entry)
 			}
-			installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil)
+			installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
 			agent, err := awaitBinary(t, installer, catalog.Agent{
 				ID:     "archived",
 				Launch: catalog.LaunchConfig{Mode: "external"},
@@ -225,7 +225,7 @@ func TestRegistryInstallUpdatesOnVersionChange(t *testing.T) {
 		t.Fatalf("storage.Open() error = %v", err)
 	}
 	defer store.Close()
-	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store)
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil)
 	ensure := func(version string) string {
 		t.Helper()
 		agent, err := awaitBinary(t, installer, catalog.Agent{
@@ -270,7 +270,7 @@ func TestPruneBinariesKeepsOnlyTheRecordedVersion(t *testing.T) {
 	}
 	defer store.Close()
 	managed := t.TempDir()
-	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store)
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store, nil)
 	t.Cleanup(installer.Close)
 	write := func(path ...string) string {
 		t.Helper()
@@ -309,7 +309,7 @@ func TestPruneBinariesKeepsOnlyTheRecordedVersion(t *testing.T) {
 		write(managed, "unrecorded", "bundle-old", "agent"): true,
 	}
 
-	installer.PruneBinaries()
+	installer.pruneBinaries()
 
 	for file, kept := range want {
 		if _, err := os.Stat(file); (err == nil) != kept {
@@ -327,7 +327,7 @@ func TestPruneBinariesKeepsAVersionTheRecordMissed(t *testing.T) {
 	}
 	defer store.Close()
 	managed := t.TempDir()
-	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store)
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, store, nil)
 	t.Cleanup(installer.Close)
 	parent := filepath.Join(managed, "agent")
 	installedAt := time.Now().Add(-time.Hour)
@@ -356,7 +356,7 @@ func TestPruneBinariesKeepsAVersionTheRecordMissed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	installer.PruneBinaries()
+	installer.pruneBinaries()
 
 	if _, err := os.Stat(older); err == nil {
 		t.Error("version older than the record survived")
@@ -375,7 +375,7 @@ func TestPruneBinariesKeepsAVersionTheRecordMissed(t *testing.T) {
 	}, false); err != nil {
 		t.Fatal(err)
 	}
-	installer.PruneBinaries()
+	installer.pruneBinaries()
 
 	if _, err := os.Stat(rolledBackTo); err != nil {
 		t.Errorf("rolled-back version in use was pruned: %v", err)
@@ -388,7 +388,7 @@ func TestRegistryLookupIgnoresBinaryRecordOutsideAgentDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store)
+	installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), store, nil)
 	t.Cleanup(installer.Close)
 	fixture := filepath.Join(t.TempDir(), "fixture")
 	if err := os.WriteFile(fixture, []byte("fixture"), 0o600); err != nil {
@@ -458,7 +458,7 @@ func TestRegistryInstallRejectsUnsafeOrIncompleteArchives(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(data) }))
 			defer server.Close()
 			managed := t.TempDir()
-			installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, nil)
+			installer := New(slog.New(slog.NewTextHandler(io.Discard, nil)), managed, nil, nil)
 			agent := catalog.Agent{ID: "agent", Launch: catalog.LaunchConfig{Mode: "external"}, Registry: catalog.RegistryInfo{CurrentBinaryPath: "agent", CurrentBinaryArchiveURL: server.URL + "/agent.tar.gz"}}
 			if _, err := awaitBinary(t, installer, agent); err == nil {
 				t.Fatal("installation succeeded for unsafe or incomplete archive")

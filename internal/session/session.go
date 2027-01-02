@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/agentext"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/push"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/runtime"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
@@ -85,7 +86,9 @@ type Harness struct {
 
 // Config holds session-level tunables from the daemon configuration.
 type Config struct {
-	// MaxDisconnected is how long a disconnected session survives before Sweep closes it.
+	// Cleanups receives the periodic expiry of sessions and attach tokens.
+	Cleanups *cleanup.Runner
+	// MaxDisconnected is how long a disconnected session survives before cleanup closes it.
 	MaxDisconnected time.Duration
 	// MaxPerDevice limits the number of concurrent sessions a single device can hold.
 	MaxPerDevice int
@@ -128,8 +131,7 @@ type Config struct {
 
 // RuntimeSession is the central session orchestrator. It owns the in-memory
 // session registry and the agent processes behind them, mints attach tokens via
-// TokenService, and runs a background reaper to clean up expired disconnected
-// sessions.
+// TokenService, and registers the cleanup of expired disconnected sessions.
 type RuntimeSession struct {
 	logger     *slog.Logger
 	store      *storage.SQLiteStore
@@ -190,7 +192,7 @@ type Session struct {
 	mu sync.Mutex // protects Status, DisconnectedAt
 }
 
-// NewRuntimeSession creates a new session service and starts the reaper goroutine.
+// NewRuntimeSession creates a new session service.
 func NewRuntimeSession(logger *slog.Logger, store *storage.SQLiteStore, runtimeSvc *runtime.Supervisor, tokenSvc *TokenService, cfg Config) *RuntimeSession {
 	frameLog, err := newFrameLogManager(cfg.FrameLogEnabled, cfg.FrameLogDir, cfg.FrameLogMaxSize, cfg.FrameLogMaxBackups)
 	if err != nil {
@@ -222,6 +224,7 @@ func NewRuntimeSession(logger *slog.Logger, store *storage.SQLiteStore, runtimeS
 	ctx, cancel := context.WithCancel(context.Background())
 	rs.cancelFeed = cancel
 	go rs.feed.Run(ctx)
+	cfg.Cleanups.Periodically(rs.sweep)
 	return rs
 }
 

@@ -18,7 +18,7 @@ import (
 
 func TestExpiredPayloadIsReclaimedWithoutForgettingItsRepos(t *testing.T) {
 	lister := newMockLister(t)()
-	lister.workspace = workspace.New(func() *storage.SQLiteStore { return nil }, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now, nil)
+	lister.workspace = workspace.New(func() *storage.SQLiteStore { return nil }, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Now, nil, nil)
 	var first AgentLine
 	lister.List(context.Background(), []string{"mock-acp"}, func(line AgentLine) { first = line })
 	lister.mu.Lock()

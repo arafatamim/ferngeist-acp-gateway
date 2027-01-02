@@ -883,11 +883,11 @@ func (rs *RuntimeSession) LogInbound(sessionID string, payload string) {
 	rs.inbound.send(inboundDiagnostic{SessionID: sessionID, Seq: seq, Payload: payload})
 }
 
-// Sweep closes sessions disconnected past MaxDisconnected and drops expired
-// attach tokens. The daemon calls it periodically.
-func (rs *RuntimeSession) Sweep() {
+// sweep closes sessions disconnected past MaxDisconnected and drops expired
+// attach tokens.
+func (rs *RuntimeSession) sweep() {
 	rs.reapExpired(rs.cfg.MaxDisconnected)
-	rs.tokenSvc.Sweep()
+	rs.tokenSvc.sweep()
 }
 
 func (rs *RuntimeSession) reapExpired(maxDisc time.Duration) {

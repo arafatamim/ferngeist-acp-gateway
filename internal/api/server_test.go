@@ -120,7 +120,7 @@ func TestStatusUsesConfiguredGatewayName(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", GatewayName: "desk-alpha"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -209,7 +209,7 @@ func TestStatusOmitsAuthFieldsWithoutRemoteSetup(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -236,7 +236,7 @@ func TestStatusIncludesRegistryHealth(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 		Registry: fakeRegistryStatusProvider{
@@ -276,7 +276,7 @@ func TestStatusIncludesRemoteConfigurationState(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "https://helper.example.com"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -316,7 +316,7 @@ func TestStatusIncludesLANRemoteVisibility(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", EnableLAN: true},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -353,7 +353,7 @@ func TestStatusClassifiesTailscaleRemoteVisibility(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "https://helper.tail123.ts.net"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -390,7 +390,7 @@ func TestManagedRemoteStatusUsesProvisioningState(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			server := newTestServerFromDeps(Deps{Config: config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "https://gw.tail.ts.net", TailscaleMode: "tsnet", TailscalePrivate: tc.private}, Logger: logger, Catalog: catalog.New(".", nil), Runtime: runtime.NewSupervisor(logger, ".", nil, nil), Pairing: pairing.NewService(logger, nil), Discovery: discovery.New(logger)})
+			server := newTestServerFromDeps(Deps{Config: config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "https://gw.tail.ts.net", TailscaleMode: "tsnet", TailscalePrivate: tc.private}, Logger: logger, Catalog: catalog.New(".", nil), Runtime: runtime.NewSupervisor(logger, ".", nil, nil, nil), Pairing: pairing.NewService(logger, nil), Discovery: discovery.New(logger)})
 			server.SetRemoteSetup(func() *remote.RemoteSetupSnapshot { return tc.snapshot })
 			server.cfg.RequireProofOfPossession = false
 			recorder := httptest.NewRecorder()
@@ -416,7 +416,7 @@ func TestAdminPairingStartIncludesPayload(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "https://helper.example.com"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -457,7 +457,7 @@ func TestAdminStatusIncludesPairingReachability(t *testing.T) {
 		},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -532,7 +532,7 @@ func TestStatusFlagsInvalidRemoteConfiguration(t *testing.T) {
 		Config:    config.Config{ListenAddr: "127.0.0.1:0", PublicBaseURL: "://bad-url"},
 		Logger:    logger,
 		Catalog:   catalog.New(".", nil),
-		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -1475,7 +1475,7 @@ func TestDiagnosticsExportIncludesGatewayLogsAndRuntimeLogs(t *testing.T) {
 		Build:     config.BuildInfo{Version: "1.2.3", Commit: "abc123", BuiltAt: "2026-03-25T10:00:00Z", GoVersion: "go1.test"},
 		Logger:    logger,
 		Catalog:   catalog.New(baseDir, nil),
-		Runtime:   runtime.NewSupervisor(logger, baseDir, nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, baseDir, nil, nil, nil),
 		Pairing:   pairing.NewServiceWithOptions(logger, nil, pairing.Options{AllowDiagnosticsExport: cfg.AllowDiagnosticsExport}),
 		Discovery: discovery.New(logger),
 		Logs:      logSvc,
@@ -1760,7 +1760,7 @@ func TestRuntimeRestartWithEnvRequiresElevatedScopeByDefault(t *testing.T) {
 	buildMockAgent(t, baseDir)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	runtimeSvc := runtime.NewSupervisor(logger, baseDir, nil, nil)
+	runtimeSvc := runtime.NewSupervisor(logger, baseDir, nil, nil, nil)
 	server := newTestServerFromDeps(Deps{
 		Config:    config.Config{ListenAddr: "192.0.2.1:5788"},
 		Logger:    logger,
@@ -1874,7 +1874,7 @@ func newConfiguredTestServer(cfg config.Config) *Server {
 		Config:  cfg,
 		Logger:  logger,
 		Catalog: catalog.New(".", nil),
-		Runtime: runtime.NewSupervisor(logger, ".", nil, nil),
+		Runtime: runtime.NewSupervisor(logger, ".", nil, nil, nil),
 		Pairing: pairing.NewServiceWithOptions(logger, nil, pairing.Options{
 			ArmTTL:                 cfg.PairingArmTTL,
 			CredentialTTL:          cfg.CredentialTTL,
@@ -1899,7 +1899,7 @@ func newConfiguredTestServerWithBaseDir(baseDir string, cfg config.Config) *Serv
 		Config:  cfg,
 		Logger:  logger,
 		Catalog: catalog.New(baseDir, nil),
-		Runtime: runtime.NewSupervisor(logger, baseDir, nil, nil),
+		Runtime: runtime.NewSupervisor(logger, baseDir, nil, nil, nil),
 		Pairing: pairing.NewServiceWithOptions(logger, nil, pairing.Options{
 			ArmTTL:                 cfg.PairingArmTTL,
 			CredentialTTL:          cfg.CredentialTTL,
@@ -1917,7 +1917,7 @@ func newTestServerWithBaseDirAndRegistry(baseDir string, registrySource catalog.
 		Config:    config.Config{ListenAddr: "192.0.2.1:5788"},
 		Logger:    logger,
 		Catalog:   catalog.New(baseDir, registrySource),
-		Runtime:   runtime.NewSupervisor(logger, baseDir, nil, nil),
+		Runtime:   runtime.NewSupervisor(logger, baseDir, nil, nil, nil),
 		Pairing:   pairing.NewService(logger, nil),
 		Discovery: discovery.New(logger),
 	})
@@ -1926,7 +1926,7 @@ func newTestServerWithBaseDirAndRegistry(baseDir string, registrySource catalog.
 func newTestServerWithStore(baseDir string, store *storage.SQLiteStore) *Server {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	catalogSvc := catalog.New(baseDir, nil)
-	runtimeSvc := runtime.NewSupervisor(logger, baseDir, store, nil)
+	runtimeSvc := runtime.NewSupervisor(logger, baseDir, store, nil, nil)
 	server := newTestServerFromDeps(Deps{
 		Config:       config.Config{ListenAddr: "192.0.2.1:5788"},
 		Logger:       logger,
@@ -2771,8 +2771,8 @@ func newColdRegistryTestServer(t *testing.T, artifactURL string) *Server {
 		},
 	}}
 	server := newTestServerWithBaseDirAndRegistry(baseDir, registry)
-	installer := acquire.New(server.logger, t.TempDir(), nil)
-	server.runtime = runtime.NewSupervisor(server.logger, baseDir, nil, installer)
+	installer := acquire.New(server.logger, t.TempDir(), nil, nil)
+	server.runtime = runtime.NewSupervisor(server.logger, baseDir, nil, installer, nil)
 	t.Cleanup(server.runtime.Close)
 	attachTestSessionService(t, server)
 	return server
@@ -3092,14 +3092,12 @@ func newTestServerFromDeps(deps Deps) *Server {
 }
 
 func testWorkspaceService(server *Server, store *storage.SQLiteStore) *workspace.Service {
-	return workspace.New(func() *storage.SQLiteStore { return store }, server.logger,
-		func() time.Time { return server.now() },
-		func(match func(string) bool) []string {
-			if server.sessionSvc == nil {
-				return nil
-			}
-			return server.sessionSvc.ChatsUsing(match)
-		})
+	return workspace.New(func() *storage.SQLiteStore { return store }, server.logger, func() time.Time { return server.now() }, func(match func(string) bool) []string {
+		if server.sessionSvc == nil {
+			return nil
+		}
+		return server.sessionSvc.ChatsUsing(match)
+	}, nil)
 }
 
 func TestPairingUsesLiveTunnelURL(t *testing.T) {

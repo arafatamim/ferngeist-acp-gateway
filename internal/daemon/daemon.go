@@ -16,6 +16,7 @@ import (
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/api"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/caffeine"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/config"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/customagents"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/discovery"
@@ -92,7 +93,8 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 
 	registryClient := acpregistry.New(cfg.RegistryURL, 6*time.Hour)
 	defer registryClient.Close()
-	catalogSvc, runtimeSvc := newAgentRuntime(ctx, cfg, logger, store, registryClient)
+	cleanups := newCleanups(store, logger)
+	catalogSvc, runtimeSvc := newAgentRuntime(cfg, logger, store, registryClient, cleanups)
 	// Pre-boot the next process of each agent in use, so a connect skips the
 	// agent's startup (see runtime.spareIdleTTL for how long one idles).
 	runtimeSvc.EnableSpares()
@@ -103,6 +105,7 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 		GracePeriod:            cfg.CredentialGracePeriod,
 		AllowDiagnosticsExport: cfg.AllowDiagnosticsExport,
 		AllowRuntimeRestartEnv: cfg.AllowRuntimeRestartEnv,
+		Cleanups:               cleanups,
 	})
 	pushSvc, vapidPublicKey, err := newPushService(logger, store)
 	if err != nil {
@@ -115,7 +118,7 @@ func Run(ctx context.Context, build config.BuildInfo) error {
 	return serveGateway(ctx, api.Deps{
 		Config: cfg, Build: build, Logger: logger, Catalog: catalogSvc,
 		Runtime: runtimeSvc, Pairing: pairingSvc, Logs: logSvc,
-		Registry: registryClient, Push: pushSvc,
+		Registry: registryClient, Push: pushSvc, Cleanups: cleanups,
 	}, store, access)
 }
 
@@ -160,8 +163,8 @@ func serve(ctx context.Context, server *api.Server, access *remote.Access, sessi
 			logger.Warn("remote access shutdown", slog.String("error", err.Error()))
 		}
 	}
-	// Stop the session service (reaper, inbound diagnostic writer, and all
-	// session pumps), which also stops every agent process it owns.
+	// Stop the session service (inbound diagnostic writer and all session
+	// pumps), which also stops every agent process it owns.
 	sessionSvc.Shutdown()
 
 	logger.Info("gateway daemon stopped")
@@ -337,16 +340,30 @@ func prepareState(ctx context.Context, store *storage.SQLiteStore, logger *slog.
 	return ApplyPersistedSettings(logger, store, cfg), nil
 }
 
-func newAgentRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger, store *storage.SQLiteStore, registryClient *acpregistry.Client) (*catalog.Service, *gatewayruntime.Supervisor) {
+// newCleanups creates the runner the daemon's services register with, holding
+// the one cleanup that no service owns.
+func newCleanups(store *storage.SQLiteStore, logger *slog.Logger) *cleanup.Runner {
+	cleanups := new(cleanup.Runner)
+	// Reconcile sessions orphaned by a previous shutdown.
+	// Any session that was active or disconnected at shutdown is now stale
+	// since its backing process no longer exists.
+	cleanups.OnStartup(func(ctx context.Context) {
+		if err := store.ReconcileSessionsOnStartup(ctx); err != nil {
+			logger.Warn("failed to reconcile stale sessions on startup", slog.String("error", err.Error()))
+		}
+	})
+	return cleanups
+}
+
+func newAgentRuntime(cfg config.Config, logger *slog.Logger, store *storage.SQLiteStore, registryClient *acpregistry.Client, cleanups *cleanup.Runner) (*catalog.Service, *gatewayruntime.Supervisor) {
 	catalogSvc := catalog.New(".", registryClient)
 	catalogSvc.SetNpmResolver(catalog.ResolveNpmBinaryNames)
 	// Custom agents live in SQLite; the catalog pulls them on every refresh so
 	// client edits show up without a daemon restart.
 	catalogSvc.SetCustomProvider(customAgentProvider(store, logger))
-	installer := acquire.New(logger, cfg.ManagedBinDir, store)
+	installer := acquire.New(logger, cfg.ManagedBinDir, store, cleanups)
 	installer.SetJSRuntime(cfg.JSRuntime)
-	cleanUpOnStartup(ctx, store, installer, logger)
-	runtimeSvc := gatewayruntime.NewSupervisor(logger, ".", store, installer)
+	runtimeSvc := gatewayruntime.NewSupervisor(logger, ".", store, installer, cleanups)
 
 	return catalogSvc, runtimeSvc
 }
@@ -354,19 +371,21 @@ func newAgentRuntime(ctx context.Context, cfg config.Config, logger *slog.Logger
 func composeServer(deps api.Deps, store *storage.SQLiteStore) (*api.Server, *session.RuntimeSession) {
 	cfg, logger := deps.Config, deps.Logger
 	extensionBudget := agentext.NewBudget(agentExtensionBudget)
-	// The push path only needs the branch behind a chat's cwd, so the session
-	// layer gets that one workspace lookup rather than the whole workspace
-	// service, whose full instance (with its chat callback) is composed below.
-	// This accessor-only instance shares the store and its BranchOf is a read,
-	// so the two never contend.
-	worktrees := workspace.New(func() *storage.SQLiteStore { return store }, logger, time.Now, nil)
-	sessionSvc := session.NewRuntimeSession(logger, store, deps.Runtime, session.NewTokenService(logger), session.Config{
+	// The workspace service and the session layer each need one lookup from the
+	// other, so the chat lookup is bound late: sessionSvc is set below, before
+	// anything can call it.
+	var sessionSvc *session.RuntimeSession
+	deps.Workspace = workspace.New(func() *storage.SQLiteStore { return store }, logger,
+		func() time.Time { return time.Now().UTC() },
+		func(match func(cwd string) bool) []string { return sessionSvc.ChatsUsing(match) },
+		deps.Cleanups)
+	sessionSvc = session.NewRuntimeSession(logger, store, deps.Runtime, session.NewTokenService(logger), session.Config{
 		MaxDisconnected:  cfg.SessionMaxDisconnected,
 		MaxPerDevice:     cfg.MaxSessionsPerDevice,
 		ProgressInterval: cfg.ProgressInterval,
 		TurnSummaries:    cfg.TurnSummaries,
 		PushSvc:          deps.Push,
-		BranchOf:         worktrees.BranchOf,
+		BranchOf:         deps.Workspace.BranchOf,
 		ResolveHarness: func(agentID, workingDir string, env []string) session.Harness {
 			profile := harness.Resolve(agentID, workingDir, env)
 			return session.Harness{Extensions: profile.Extensions, TurnFinished: profile.TurnFinished}
@@ -377,13 +396,12 @@ func composeServer(deps api.Deps, store *storage.SQLiteStore) (*api.Server, *ses
 		FrameLogDir:        cfg.LogDir,
 		FrameLogMaxSize:    cfg.LogMaxSize,
 		FrameLogMaxBackups: cfg.LogMaxBackups,
+		Cleanups:           deps.Cleanups,
 	})
 
 	deps.Quotas = quota.NewCache(quota.Collect, time.Minute, 5*time.Minute).Get
 	deps.Session = sessionSvc
 	deps.CustomAgents = customagents.New(store, deps.Catalog, deps.Runtime.List, logger)
-	deps.Workspace = workspace.New(func() *storage.SQLiteStore { return store }, logger,
-		func() time.Time { return time.Now().UTC() }, sessionSvc.ChatsUsing)
 	deps.Projects = projects.New(deps.Catalog, deps.Runtime, deps.Workspace)
 	return api.NewServer(deps), sessionSvc
 }
@@ -418,7 +436,9 @@ func serveGateway(ctx context.Context, deps api.Deps, store *storage.SQLiteStore
 	defer discoverySvc.Stop()
 	deps.Discovery = discoverySvc
 	server, sessionSvc := composeServer(deps, store)
-	defer startCleanup(ctx, sessionSvc.Sweep, server.Sweep, deps.Pairing.Sweep, deps.Runtime.Sweep)()
+	// Every owner has registered by now, and nothing has launched an agent yet.
+	deps.Cleanups.RunStartup(ctx)
+	defer deps.Cleanups.Start(ctx)()
 	if cfg.KeepAwake {
 		defer startKeepAwake(ctx, sessionSvc, logger)()
 	}

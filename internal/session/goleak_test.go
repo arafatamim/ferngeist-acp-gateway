@@ -17,7 +17,7 @@ import (
 var mockAgentPath string
 
 // TestMain builds the mock agent once, then fails the package's test run if any
-// goroutine (pump, writer, reaper, keepalive, process watcher) is still alive
+// goroutine (pump, writer, feed, keepalive, process watcher) is still alive
 // after all tests complete.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "ferngeist-mock-agent")

@@ -27,6 +27,7 @@ import (
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/acquire"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
 )
 
@@ -304,9 +305,10 @@ type Supervisor struct {
 }
 
 // NewSupervisor creates a supervisor rooted at baseDir with optional SQLite
-// persistence and an optional installer for automatic agent acquisition.
-func NewSupervisor(logger *slog.Logger, baseDir string, store *storage.SQLiteStore, installer *acquire.Installer) *Supervisor {
-	return &Supervisor{
+// persistence and an optional installer for automatic agent acquisition. It
+// registers the expiry of stopped runtimes with cleanups.
+func NewSupervisor(logger *slog.Logger, baseDir string, store *storage.SQLiteStore, installer *acquire.Installer, cleanups *cleanup.Runner) *Supervisor {
+	s := &Supervisor{
 		logger:    logger.With("component", "runtime"),
 		now:       time.Now,
 		runtimes:  make(map[string]Runtime),
@@ -316,6 +318,8 @@ func NewSupervisor(logger *slog.Logger, baseDir string, store *storage.SQLiteSto
 		installer: installer,
 		cgroup:    acquire.OwnCgroup(),
 	}
+	cleanups.Periodically(s.sweep)
+	return s
 }
 
 // Launch validates the agent, resolves its executable, starts a fresh process,
@@ -542,9 +546,8 @@ func (s *Supervisor) RecordExit(runtimeID string, waitErr error, intentional boo
 	}
 }
 
-// Sweep removes stopped runtimes past the retention window. The daemon calls it
-// periodically.
-func (s *Supervisor) Sweep() {
+// sweep removes stopped runtimes past the retention window.
+func (s *Supervisor) sweep() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneStoppedRuntimesLocked(s.now().UTC())

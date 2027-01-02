@@ -274,11 +274,11 @@ Single-use, short-lived (5-minute TTL) nonces used to prove ownership of a sessi
 
 ## Cleanup
 
-All routine cleanup is driven from `internal/daemon/cleanup.go`; each package only exposes what it can drop.
+`internal/cleanup` runs all routine cleanup. Each service registers its own handlers with a `cleanup.Runner` when it is constructed, and `internal/daemon` decides when they run.
 
-Before any agent launches, `cleanUpOnStartup` clears what the previous daemon left behind. All sessions in `active` or `disconnected` status are transitioned to `failed` in SQLite, since their backing processes are gone, old npm and binary agent installs are removed, and records of deleted worktrees are forgotten.
+Startup handlers run once, before any agent launches, to clear what the previous daemon left behind. All sessions in `active` or `disconnected` status are transitioned to `failed` in SQLite, since their backing processes are gone, old npm and binary agent installs are removed, and records of deleted worktrees are forgotten. They run in registration order and must not depend on each other.
 
-While running, `startCleanup` calls each owner's `Sweep` every 30 seconds: disconnected sessions past their grace period, attach tokens, pairing challenges and credentials, rate-limit buckets and lockouts, proof nonces, and stopped runtime records. Size caps on those maps are still enforced by their owners on insert.
+Periodic handlers run every 30 seconds: disconnected sessions past their grace period, attach tokens, pairing challenges and credentials, rate-limit buckets and lockouts, proof nonces, and stopped runtime records. Size caps on those maps are still enforced by their owners on insert.
 
 ## Background service
 

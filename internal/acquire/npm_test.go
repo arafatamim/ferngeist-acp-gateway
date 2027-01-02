@@ -53,7 +53,7 @@ command -p mkdir -p "$pkg/dist" && printf '{"bin":{"agent":"dist/cli.js"}}' > "$
 }
 
 func newNpmInstaller(t *testing.T, mode string) *Installer {
-	i := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil)
+	i := New(slog.New(slog.NewTextHandler(io.Discard, nil)), t.TempDir(), nil, nil)
 	i.SetJSRuntime(mode)
 	return i
 }
@@ -203,7 +203,7 @@ func TestPruneNpmKeepsNewestCompleteInstall(t *testing.T) {
 	partial := install("@acme+agent@1.2.0", false, now)
 	other := install("pi-acp@0.0.34", true, now.Add(-time.Hour))
 
-	i.PruneNpm()
+	i.pruneNpm()
 
 	for dir, want := range map[string]bool{old: false, current: true, partial: false, other: true} {
 		if _, err := os.Stat(dir); (err == nil) != want {

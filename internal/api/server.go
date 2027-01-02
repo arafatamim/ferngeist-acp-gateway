@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/config"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/customagents"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/discovery"
@@ -250,6 +251,8 @@ type Deps struct {
 	Session      *session.RuntimeSession
 	Projects     *projects.Lister
 	Push         *push.Dispatcher
+	// Cleanups receives the periodic sweep of expired pairing state.
+	Cleanups *cleanup.Runner
 }
 
 // NewServer wires the gateway's control plane and ACP bridge into one HTTP
@@ -290,6 +293,7 @@ func NewServer(deps Deps) *Server {
 	}
 
 	server.configureHTTPServers()
+	deps.Cleanups.Periodically(server.sweep)
 	return server
 }
 
@@ -444,9 +448,9 @@ func (s *Server) ListenAndServe() error {
 	return firstErr
 }
 
-// Sweep drops idle rate-limit buckets, expired lockouts and expired proof
-// nonces. The daemon calls it periodically.
-func (s *Server) Sweep() {
+// sweep drops idle rate-limit buckets, expired lockouts and expired proof
+// nonces.
+func (s *Server) sweep() {
 	now := s.now()
 	s.rateLimiter.sweep(now)
 	s.attempts.sweep(now)

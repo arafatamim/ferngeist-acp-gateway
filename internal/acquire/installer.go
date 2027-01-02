@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/catalog"
+	"github.com/arafatamim/ferngeist-acp-gateway/internal/cleanup"
 	"github.com/arafatamim/ferngeist-acp-gateway/internal/storage"
 )
 
@@ -45,11 +46,12 @@ type Installer struct {
 const binaryDownloadIdleTimeout = 30 * time.Second
 
 // New creates an installer. Close cancels and joins its registry binary jobs.
-func New(logger *slog.Logger, managedDir string, store *storage.SQLiteStore) *Installer {
+// It registers the removal of superseded installs with cleanups.
+func New(logger *slog.Logger, managedDir string, store *storage.SQLiteStore, cleanups *cleanup.Runner) *Installer {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = binaryDownloadIdleTimeout
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Installer{
+	i := &Installer{
 		logger:     logger.With("component", "acquire"),
 		httpClient: &http.Client{Transport: transport},
 		managedDir: managedDir,
@@ -59,6 +61,11 @@ func New(logger *slog.Logger, managedDir string, store *storage.SQLiteStore) *In
 		binaryJobs: make(map[string]*binaryJob),
 		cgroup:     OwnCgroup(),
 	}
+	cleanups.OnStartup(func(context.Context) {
+		i.pruneNpm()
+		i.pruneBinaries()
+	})
+	return i
 }
 
 // Close stops registry binary installs before the daemon closes their store.
@@ -145,11 +152,11 @@ func (i *Installer) recordedBinary(ctx context.Context, agentID, parent string) 
 	return storage.AcquiredBinaryRecord{}, ""
 }
 
-// PruneBinaries removes registry binary versions older than the recorded one,
+// pruneBinaries removes registry binary versions older than the recorded one,
 // plus whatever an interrupted install left behind. A version newer than the
 // record is kept: its save may not have happened. Run it before any agent
 // launches: a running agent may still load files from its version.
-func (i *Installer) PruneBinaries() {
+func (i *Installer) pruneBinaries() {
 	agents, err := os.ReadDir(i.managedDir)
 	if err != nil {
 		return

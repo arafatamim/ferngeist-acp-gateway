@@ -15,7 +15,7 @@ func newSpareSupervisor(t *testing.T) *Supervisor {
 	t.Helper()
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	supervisor.EnableSpares()
 	t.Cleanup(supervisor.Close)
 	return supervisor
@@ -142,7 +142,7 @@ func TestLaunchStartsNoSpareWhenMemoryIsShort(t *testing.T) {
 func TestCrowdedOnlyWhileAnAgentRunsShortOfMemory(t *testing.T) {
 	baseDir := t.TempDir()
 	buildMockAgent(t, baseDir)
-	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil)
+	supervisor := NewSupervisor(slog.New(slog.NewTextHandler(io.Discard, nil)), baseDir, nil, nil, nil)
 	supervisor.cgroup = acquire.Cgroup(t.TempDir())
 	use := func(current string) {
 		t.Helper()

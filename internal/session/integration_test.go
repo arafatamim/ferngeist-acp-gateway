@@ -43,7 +43,7 @@ func TestIntegration_SessionLifecycle(t *testing.T) {
 		MaxPerDevice:    3,
 	}
 
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, cfg)
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, cfg)
 	defer rs.Shutdown()
 
 	deviceID := "dev_integration_001"
@@ -148,7 +148,7 @@ func TestIntegration_DeviceLimit(t *testing.T) {
 		MaxPerDevice:    2,
 	}
 
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, cfg)
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, cfg)
 	defer rs.Shutdown()
 
 	deviceID := "dev_limit_test"
@@ -182,7 +182,7 @@ func TestIntegration_DeviceMismatch(t *testing.T) {
 	logger := slog.Default()
 	tokenSvc := NewTokenService(slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, Config{})
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, Config{})
 	defer rs.Shutdown()
 
 	sess, _, err := rs.Create(ctx, mockAgent(t), "dev_a", nil)
@@ -216,7 +216,7 @@ func TestIntegration_ProcessExitReclaims(t *testing.T) {
 	logger := slog.Default()
 	tokenSvc := NewTokenService(slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil), tokenSvc, Config{})
+	rs := NewRuntimeSession(logger, store, runtime.NewSupervisor(logger, t.TempDir(), nil, nil, nil), tokenSvc, Config{})
 	defer rs.Shutdown()
 
 	sess, _, err := rs.Create(ctx, mockAgent(t), "dev_cb", nil)
