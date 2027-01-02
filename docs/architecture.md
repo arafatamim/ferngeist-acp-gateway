@@ -299,6 +299,10 @@ mechanisms differ on purpose:
 - **systemd** — a user unit under `~/.config/systemd/user`, kept alive across
   logins by lingering, which `daemon install` enables best-effort
   (`loginctl enable-linger`) and reminds the operator about when polkit refuses.
+  The unit sets `OOMPolicy=continue`, so an agent the kernel kills for memory
+  ends that agent rather than restarting the gateway. The unit is written by
+  `daemon install` only, so an existing install picks this up on
+  `daemon install --keep-settings`.
 - **OpenRC** — a system runscript in `/etc/init.d` with `command_user`, because
   OpenRC has no linger equivalent. This is the one platform where install and
   the lifecycle commands need sudo. OpenRC 0.60+ user services exist but are

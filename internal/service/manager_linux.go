@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+// OOMPolicy=continue: systemd's default ends the whole unit when the kernel
+// kills any process in it, so one oversized agent would take every session down.
 const linuxUnitTemplate = `[Unit]
 Description=Ferngeist daemon
 
@@ -23,6 +25,7 @@ EnvironmentFile=-%s
 ExecStart="%s" daemon run
 Restart=on-failure
 RestartSec=2
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
