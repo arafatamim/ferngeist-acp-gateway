@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	defaultChallengeTTL = 2 * time.Minute
+	defaultChallengeTTL = 5 * time.Minute
 	defaultArmTTL       = 2 * time.Minute
 	defaultTokenTTL     = 7 * 24 * time.Hour
 	defaultGracePeriod  = 90 * 24 * time.Hour
